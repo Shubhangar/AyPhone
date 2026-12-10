@@ -19,12 +19,18 @@ import kotlin.math.sqrt
  * Back tap: double or triple taps on the phone's back, a shake, or flipping it face down, read
  * from the motion sensor and sent to the Mac, whose Gestures rules decide what they do.
  *
- * Listens only while it's switched on here, connected, the screen is on, and some switched-on
- * rule on the Mac uses a gesture (the Mac sends which ones), so the sensor isn't used for nothing.
+ * Listens only while it's switched on here, connected, and some switched-on rule on the Mac uses
+ * a gesture (the Mac sends which ones), so the sensor isn't used for nothing; and while the screen
+ * is on, or (with "Also with the screen off") while the phone lies flat, as on a table.
+ *
+ * With the screen off the phone would sleep and the sensor's readings would stop, so AyPhone keeps
+ * it awake, but only while it lies flat: in a pocket, bag or hand it lets the phone sleep, and a
+ * wake-up tilt sensor (or significant motion) wakes it to look again when it's moved.
  */
 object BackTap : SensorEventListener {
     private const val TAG = "AyPhone"
     private const val PREF = "backTap"
+    private const val PREF_SCREEN_OFF = "backTapScreenOff"
 
     /** Gestures the Mac's switched-on rules use ("doubleTap", "tripleTap", "shake", "flip"). */
     @Volatile var wanted: Set<String> = emptySet()
@@ -38,12 +44,35 @@ object BackTap : SensorEventListener {
         update(ctx)
     }
 
+    fun screenOff(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(PREF_SCREEN_OFF, false)
+    fun setScreenOff(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(PREF_SCREEN_OFF, on).apply()
+        update(ctx)
+    }
+
+    // ---- Screen off: awake only while lying flat.
+    private var wakeLock: PowerManager.WakeLock? = null
+    /** Screen off and not lying flat: asleep until the phone is moved. */
+    private var resting = false
+    private var screenOffMode = false
+    private var notFlatSince = 0L
+    private var screenOffSince = 0L
+    private var watchingMoves = false
+
     /** Starts or stops listening to fit the current state. Call on any change. */
+    @Synchronized
     fun update(ctx: Context) {
         context = ctx.applicationContext
-        val should = enabled(ctx) && wanted.isNotEmpty() &&
-            Link.state.value == Link.State.Connected &&
-            ctx.getSystemService(PowerManager::class.java).isInteractive
+        val interactive = ctx.getSystemService(PowerManager::class.java).isInteractive
+        val base = enabled(ctx) && wanted.isNotEmpty() && Link.state.value == Link.State.Connected
+        val offMode = base && !interactive && screenOff(ctx)
+        if (!offMode) { resting = false; stopWatchingMoves(ctx) }
+        val should = base && (interactive || (offMode && !resting))
+        if (offMode != screenOffMode) {
+            screenOffMode = offMode
+            if (offMode) { screenOffSince = SystemClock.elapsedRealtime(); notFlatSince = 0L }
+        }
+        holdAwake(ctx, should && offMode)
         if (should == listening) return
         val sensors = ctx.getSystemService(SensorManager::class.java)
         if (should) {
@@ -51,12 +80,77 @@ object BackTap : SensorEventListener {
             // 200 Hz: a tap lasts a few hundredths of a second.
             listening = sensors.registerListener(this, accel, 5_000)
             reset()
-            Log.i(TAG, "back tap listening for $wanted")
+            Log.i(TAG, "back tap listening for $wanted" + if (offMode) " (screen off)" else "")
         } else {
             sensors.unregisterListener(this)
             listening = false
-            Log.i(TAG, "back tap stopped")
+            Log.i(TAG, "back tap stopped" + if (resting) " (screen off, not lying flat)" else "")
         }
+    }
+
+    private fun holdAwake(ctx: Context, on: Boolean) {
+        if (on && wakeLock?.isHeld != true) {
+            wakeLock = ctx.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AyPhone:backTap").apply { setReferenceCounted(false); acquire() }
+        } else if (!on && wakeLock?.isHeld == true) {
+            wakeLock?.release()
+            wakeLock = null
+        }
+    }
+
+    /** Screen off, lying flat? Checked on every reading; after 3 s not flat, sleeps until moved. */
+    private fun checkResting(now: Long) {
+        if (!screenOffMode) return
+        val g = sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2])
+        // Within ~25° of flat, face up or down.
+        val flat = g > 5f && abs(gravity[2]) / g > 0.9f
+        if (flat) { notFlatSince = 0L; return }
+        if (notFlatSince == 0L) notFlatSince = now
+        // A few seconds' grace after the screen goes off, for putting the phone down.
+        if (now - notFlatSince > 3_000 && now - screenOffSince > 5_000) {
+            val ctx = context ?: return
+            resting = true
+            watchMoves(ctx)
+            update(ctx)
+        }
+    }
+
+    // A wake-up sensor that fires when the phone is moved: the tilt detector (when the average
+    // direction of gravity changes by ~35°), else significant motion.
+    private val tiltListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) = moved()
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
+    private val motionListener = object : android.hardware.TriggerEventListener() {
+        override fun onTrigger(event: android.hardware.TriggerEvent?) { watchingMoves = false; moved() }
+    }
+    private var tiltSensor: Sensor? = null
+
+    private fun moved() {
+        val ctx = context ?: return
+        Log.i(TAG, "back tap: the phone moved; checking whether it lies flat")
+        resting = false
+        stopWatchingMoves(ctx)
+        screenOffSince = SystemClock.elapsedRealtime()
+        notFlatSince = 0L
+        update(ctx)
+    }
+
+    private fun watchMoves(ctx: Context) {
+        if (watchingMoves) return
+        val sensors = ctx.getSystemService(SensorManager::class.java)
+        // 22 is TYPE_TILT_DETECTOR, which the SDK doesn't name.
+        tiltSensor = sensors.getDefaultSensor(22, true)
+        watchingMoves = tiltSensor?.let { sensors.registerListener(tiltListener, it, SensorManager.SENSOR_DELAY_NORMAL) } == true ||
+            sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)?.let { sensors.requestTriggerSensor(motionListener, it) } == true
+    }
+
+    private fun stopWatchingMoves(ctx: Context) {
+        if (!watchingMoves) return
+        val sensors = ctx.getSystemService(SensorManager::class.java)
+        sensors.unregisterListener(tiltListener)
+        sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)?.let { sensors.cancelTriggerSensor(motionListener, it) }
+        watchingMoves = false
     }
 
     // ---- Taps: short, sharp jolts through the phone's back, mostly along its Z axis.
@@ -69,7 +163,7 @@ object BackTap : SensorEventListener {
     private var aboveSince = 0L
 
     // ---- Picking the phone up jolts it too, but it also turns it. A run of taps is kept only if
-    // the phone stayed at the same angle (within ~10°) from just before the first tap to the end.
+    // the phone is at about the same angle (within ~20°) after the taps as just before the first.
     private val history = Array(64) { FloatArray(3) }
     private var historyAt = 0
     private val reference = FloatArray(3)
@@ -102,8 +196,9 @@ object BackTap : SensorEventListener {
 
         gravity.copyInto(history[historyAt])
         historyAt = (historyAt + 1) % history.size
-        if (taps > 0 && !moved && angleCos(reference, gravity) < 0.985f) moved = true
 
+        checkResting(now)
+        if (resting) return
         detectTap(now, hx, hy, hz)
         if ("shake" in wanted) detectShake(now, hx, hy, hz)
         if ("flip" in wanted) detectFlip(now, gravity[2])
@@ -112,6 +207,9 @@ object BackTap : SensorEventListener {
         if (taps > 0 && now - lastPeakAt > 450) {
             val count = taps
             taps = 0
+            // Compared once the run is over and the reading has settled: during the taps each
+            // jolt knocks the angle estimate about, which would reject the taps themselves.
+            moved = angleCos(reference, gravity) < 0.94f
             if (moved) {
                 Log.i(TAG, "back tap: ignored $count taps, the phone moved")
                 return
@@ -144,7 +242,6 @@ object BackTap : SensorEventListener {
                     firstTapAt = now
                     // The angle ~200 ms before this tap (200 Hz), before any pick-up began.
                     history[(historyAt - 40 + history.size) % history.size].copyInto(reference)
-                    moved = angleCos(reference, gravity) < 0.985f
                 }
                 taps++
                 lastPeakAt = now

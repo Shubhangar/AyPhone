@@ -673,12 +673,13 @@ private fun MeetingNudgesCard() {
 private fun BackTapCard() {
     val ctx = LocalContext.current
     var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.BackTap.enabled(ctx)) }
+    var screenOff by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.BackTap.screenOff(ctx)) }
     GlassCard(padding = 16) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Back tap", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Double or triple tap the back of your phone, shake it or flip it face down to control your Mac. Choose what each does on the Mac: AyPhone → Gestures. Works while connected with the screen on.",
+                    "Double or triple tap the back of your phone, shake it or flip it face down to control your Mac. Choose what each does on the Mac: AyPhone → Gestures. Works while connected.",
                     style = MaterialTheme.typography.bodySmall, color = Secondary
                 )
             }
@@ -688,6 +689,24 @@ private fun BackTapCard() {
                 onCheckedChange = { want -> on = want; com.droidlink.app.feature.BackTap.setEnabled(ctx, want) },
                 colors = SwitchDefaults.colors(checkedTrackColor = Cyan, checkedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.12f))
             )
+        }
+        if (on) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Also with the screen off", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "While the phone lies flat, like on your desk. Keeps it awake then, which uses more battery; in a pocket or bag it sleeps as usual.",
+                        style = MaterialTheme.typography.bodySmall, color = Secondary
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = screenOff,
+                    onCheckedChange = { want -> screenOff = want; com.droidlink.app.feature.BackTap.setScreenOff(ctx, want) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Cyan, checkedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.12f))
+                )
+            }
         }
     }
 }

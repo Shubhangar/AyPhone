@@ -106,7 +106,7 @@ class LinkService : Service() {
         override fun onReceive(context: Context, intent: Intent) = com.droidlink.app.feature.DeskMode.pluggedIn(context)
     }
 
-    /** Back tap only listens while the screen is on. */
+    /** Back tap: on the screen turning on or off, listen or not (see BackTap). */
     private val screenForBackTap = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             com.droidlink.app.feature.BackTap.update(context)

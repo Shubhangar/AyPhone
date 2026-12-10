@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Back tap with the screen off keeps the phone awake while it lies flat. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Local network connection to the Mac -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

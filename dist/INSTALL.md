@@ -83,8 +83,8 @@ Some versions of macOS don't let apps take phone-call audio. On those Macs, AyPh
 SHA-256 checksums for version 0.1.22:
 
 ```
-c5199ffed82b2b444d8d0cd4af4697e4f8b818f5e64cd3ed0f26b643fb5feda7  AyPhone-0.1.22-mac.dmg
-710b489a6c20de71405ce88163a40efb7aa3ab2e4d0fe95d394c6e3095e805ea  AyPhone-0.1.22-android.apk
+b7d922c53f9bf37511ac40c25543b19883eae4c033a8322b1a603a175426911a  AyPhone-0.1.22-mac.dmg
+843a7d70ad51734dc89572ad94fd167d0912a98e78a1aa9b3932c6ae9c00267e  AyPhone-0.1.22-android.apk
 ```
 
 On a Mac: `shasum -a 256 <file>`.
