@@ -84,7 +84,7 @@ SHA-256 checksums for version 0.1.22:
 
 ```
 b7d922c53f9bf37511ac40c25543b19883eae4c033a8322b1a603a175426911a  AyPhone-0.1.22-mac.dmg
-a7bb4beccb1fb840f9bdbdfbb18b1d19d0bec46b38464f8594555480727feed5  AyPhone-0.1.22-android.apk
+0164bfee8cf8805a2b4e3d22ff85d026410b3c233faa14177ca8e26b6b025ae7  AyPhone-0.1.22-android.apk
 ```
 
 On a Mac: `shasum -a 256 <file>`.
