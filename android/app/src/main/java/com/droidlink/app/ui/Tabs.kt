@@ -673,13 +673,13 @@ private fun MeetingNudgesCard() {
 private fun BackTapCard() {
     val ctx = LocalContext.current
     var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.BackTap.enabled(ctx)) }
-    var screenOff by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.BackTap.screenOff(ctx)) }
+    var pocket by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.BackTap.pocket(ctx)) }
     GlassCard(padding = 16) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Back tap", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Double or triple tap the back of your phone, shake it or flip it face down to control your Mac. Choose what each does on the Mac: AyPhone → Gestures. Works while connected.",
+                    "Double or triple tap the back of your phone, shake it or flip it face down to control your Mac. Works with the screen off, while connected: lying face down, like on your desk (keeps the phone awake then, which uses a little battery). Choose what each does on the Mac: AyPhone → Gestures.",
                     style = MaterialTheme.typography.bodySmall, color = Secondary
                 )
             }
@@ -694,16 +694,16 @@ private fun BackTapCard() {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Also with the screen off", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Also in your pocket or hand", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "While the phone lies flat, like on your desk. Keeps it awake then, which uses more battery; in a pocket or bag it sleeps as usual.",
+                        "Tap the back through your pocket while standing still, like when presenting. Keeps the phone awake whenever it's connected to your Mac, which uses more battery.",
                         style = MaterialTheme.typography.bodySmall, color = Secondary
                     )
                 }
                 Spacer(Modifier.width(10.dp))
                 Switch(
-                    checked = screenOff,
-                    onCheckedChange = { want -> screenOff = want; com.droidlink.app.feature.BackTap.setScreenOff(ctx, want) },
+                    checked = pocket,
+                    onCheckedChange = { want -> pocket = want; com.droidlink.app.feature.BackTap.setPocket(ctx, want) },
                     colors = SwitchDefaults.colors(checkedTrackColor = Cyan, checkedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.12f))
                 )
             }

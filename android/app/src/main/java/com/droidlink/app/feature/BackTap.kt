@@ -20,17 +20,19 @@ import kotlin.math.sqrt
  * from the motion sensor and sent to the Mac, whose Gestures rules decide what they do.
  *
  * Listens only while it's switched on here, connected, and some switched-on rule on the Mac uses
- * a gesture (the Mac sends which ones), so the sensor isn't used for nothing; and while the screen
- * is on, or (with "Also with the screen off") while the phone lies flat, as on a table.
+ * a gesture (the Mac sends which ones), so the sensor isn't used for nothing; and only while the
+ * screen is off, so using the phone never sends anything: while it lies face down, as on a desk,
+ * and (with "Also in your pocket or hand") in any position. Only taps on the back count.
  *
  * With the screen off the phone would sleep and the sensor's readings would stop, so AyPhone keeps
- * it awake, but only while it lies flat: in a pocket, bag or hand it lets the phone sleep, and a
- * wake-up tilt sensor (or significant motion) wakes it to look again when it's moved.
+ * it awake. Without "Also in your pocket or hand" only while it lies face down: otherwise it lets
+ * the phone sleep, and a wake-up tilt sensor (or significant motion) wakes it to look again when
+ * it's moved.
  */
 object BackTap : SensorEventListener {
     private const val TAG = "AyPhone"
     private const val PREF = "backTap"
-    private const val PREF_SCREEN_OFF = "backTapScreenOff"
+    private const val PREF_POCKET = "backTapPocket"
 
     /** Gestures the Mac's switched-on rules use ("doubleTap", "tripleTap", "shake", "flip"). */
     @Volatile var wanted: Set<String> = emptySet()
@@ -44,13 +46,15 @@ object BackTap : SensorEventListener {
         update(ctx)
     }
 
-    fun screenOff(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(PREF_SCREEN_OFF, false)
-    fun setScreenOff(ctx: Context, on: Boolean) {
-        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(PREF_SCREEN_OFF, on).apply()
+    fun pocket(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(PREF_POCKET, false)
+    fun setPocket(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(PREF_POCKET, on).apply()
+        pocketMode = on
         update(ctx)
     }
+    @Volatile private var pocketMode = false
 
-    // ---- Screen off: awake only while lying flat.
+    // ---- Screen off: awake only while lying face down (or, with pocket on, always).
     private var wakeLock: PowerManager.WakeLock? = null
     /** Screen off and not lying flat: asleep until the phone is moved. */
     private var resting = false
@@ -63,11 +67,12 @@ object BackTap : SensorEventListener {
     @Synchronized
     fun update(ctx: Context) {
         context = ctx.applicationContext
+        pocketMode = pocket(ctx)
         val interactive = ctx.getSystemService(PowerManager::class.java).isInteractive
         val base = enabled(ctx) && wanted.isNotEmpty() && Link.state.value == Link.State.Connected
-        val offMode = base && !interactive && screenOff(ctx)
-        if (!offMode) { resting = false; stopWatchingMoves(ctx) }
-        val should = base && (interactive || (offMode && !resting))
+        val offMode = base && !interactive
+        if (!offMode || pocketMode) { resting = false; stopWatchingMoves(ctx) }
+        val should = offMode && !resting
         if (offMode != screenOffMode) {
             screenOffMode = offMode
             if (offMode) { screenOffSince = SystemClock.elapsedRealtime(); notFlatSince = 0L }
@@ -98,13 +103,10 @@ object BackTap : SensorEventListener {
         }
     }
 
-    /** Screen off, lying flat? Checked on every reading; after 3 s not flat, sleeps until moved. */
+    /** Screen off, lying face down? Checked on every reading; after 3 s not, sleeps until moved. */
     private fun checkResting(now: Long) {
         if (!screenOffMode) return
-        val g = sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2])
-        // Within ~25° of flat, face up or down.
-        val flat = g > 5f && abs(gravity[2]) / g > 0.9f
-        if (flat) { notFlatSince = 0L; return }
+        if (isFaceDown() || pocketMode) { notFlatSince = 0L; return }
         if (notFlatSince == 0L) notFlatSince = now
         // A few seconds' grace after the screen goes off, for putting the phone down.
         if (now - notFlatSince > 3_000 && now - screenOffSince > 5_000) {
@@ -189,7 +191,7 @@ object BackTap : SensorEventListener {
     private var flipped = false
 
     private fun reset() {
-        taps = 0; shakes = 0; lastZ = Float.NaN; lastJump = 0f; noise = 0.05f; flipped = false; faceDownSince = 0L; pending = null
+        taps = 0; shakes = 0; lastZ = Float.NaN; lastJump = 0f; lastDeskJump = 0f; deskKnocks = 0; flipped = false; faceDownSince = 0L; pending = null
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -235,7 +237,7 @@ object BackTap : SensorEventListener {
 
         checkResting(now)
         if (resting) return
-        detectTap(now, z)
+        detectTap(now, x, y, z)
         if ("shake" in wanted) detectShake(now, hx, hy, hz)
         if ("flip" in wanted) detectFlip(now, gravity[2])
 
@@ -285,24 +287,47 @@ object BackTap : SensorEventListener {
     // ~5 Hz, which looks like more taps but changes smoothly; screen taps kick the other way.
     private var lastZ = Float.NaN
     private var lastJump = 0f
-    private var noise = 0.05f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var lastDx = 0f
+    private var lastDy = 0f
+    private var lastDeskJump = 0f
+    // Desk taps (see deskTap): the knocks of the run being gathered.
+    private var deskKnocks = 0
+    private var deskKnockAt = 0L
+    private var deskKnockSize = 0f
+    private var deskSmallest = 0f
+    private var deskLargest = 0f
+    private var deskQuiet = false
+    /** The latest knock on the desk (any sample), for the quiet before a run. */
+    private var lastKnockAt = 0L
+    private var deskBumpAt = 0L
 
-    private fun detectTap(now: Long, z: Float) {
+    private fun detectTap(now: Long, x: Float, y: Float, z: Float) {
         if ("doubleTap" !in wanted && "tripleTap" !in wanted) return
         val jump = if (lastZ.isNaN()) 0f else z - lastZ
         lastZ = z
-        // The background: typing on the desk or a phone in a moving hand raises it.
-        if (abs(jump) < noise * 5) noise = 0.995f * noise + 0.005f * abs(jump)
         // Out and back over two samples counts as one kick, its direction set by the first half
         // (if that's a real part of it, not a wobble before).
         val paired = jump * lastJump < 0 && abs(lastJump) >= 0.3f * abs(jump)
         val kick = if (paired) abs(lastJump) + abs(jump) else abs(jump)
         val towardScreen = if (paired) lastJump > 0 else jump > 0
+        // On a desk the desk soaks up most of a tap, and what's left spreads over all three
+        // directions: measured as the whole reading's jump, again out and back.
+        val dx = if (lastZ.isNaN()) 0f else x - lastX
+        val dy = if (lastZ.isNaN()) 0f else y - lastY
+        lastX = x; lastY = y
+        val deskJump = sqrt(dx * dx + dy * dy + jump * jump)
+        val back = dx * lastDx + dy * lastDy + jump * lastJump < 0 && lastDeskJump >= 0.3f * deskJump
+        val deskKick = if (back) lastDeskJump + deskJump else deskJump
+        lastDx = dx; lastDy = dy; lastDeskJump = deskJump
         lastJump = jump
-        // Lying flat with the screen off (on a desk), taps are gentler and may land on either
-        // side; otherwise only taps on the back count, since the screen is being used.
-        val desk = screenOffMode && isFlat()
-        if (kick < (if (desk) maxOf(0.9f, noise * 20) else 2.0f) || !(desk || towardScreen)) return
+
+        // Face down on a desk, see deskTap: the screen lies against the desk, so any knock is
+        // on the back. Otherwise (in a pocket or hand) a tap on the back pushes the phone toward
+        // its screen and one on the screen the other way: only the first count.
+        if (isFaceDown()) { deskTap(now, deskKick, deskJump); return }
+        if (kick < 2.0f || !towardScreen) return
         if (now - lastPeakAt < 150) return
         if (taps == 0) {
             firstTapAt = now
@@ -317,9 +342,67 @@ object BackTap : SensorEventListener {
         if (taps > 3 || now - firstTapAt > 1_500) taps = 0
     }
 
-    private fun isFlat(): Boolean {
+    /**
+     * Face down on a desk, the desk soaks up nearly all of a tap: what reaches the phone is no
+     * bigger than the jolts from typing nearby. Tuned on recordings (10 Dec 2026), the pattern
+     * tells them apart instead: typing is a stream of knocks, a double or triple tap is two or
+     * three knocks of similar size (within 6×), up to 600 ms apart, with no knock for a second
+     * before and after.
+     */
+    private fun deskTap(now: Long, kick: Float, jump: Float) {
+        // Putting the phone down jolts it 15–30 (and moves it for longer, see lastMovedAt);
+        // a hard tap on the desk up to ~9.
+        if (jump > 15f) deskBumpAt = now
+        if (kick >= 0.3f) {
+            if (deskKnocks > 0 && now - deskKnockAt < 150) {
+                // The same knock still ringing.
+                deskKnockSize = maxOf(deskKnockSize, kick)
+            } else {
+                if (deskKnocks > 0 && now - deskKnockAt <= 600) {
+                    closeKnock()
+                } else {
+                    // A knock 0.6–1 s after a run means more knocking going on: the run is
+                    // dropped (it ends only after a quiet second) and this starts a new one.
+                    deskKnocks = 0
+                    // Settling after being put down knocks too: the phone must have lain still
+                    // 2 s (people tap soon after putting it down; it's still within ~1 s).
+                    deskQuiet = now - lastKnockAt >= 1_000 &&
+                        now - lastMovedAt >= 2_000 && now - deskBumpAt >= 2_000
+                    deskSmallest = Float.MAX_VALUE; deskLargest = 0f
+                    history[(historyAt - 40 + history.size) % history.size].copyInto(reference)
+                    firstTapAt = now
+                }
+                deskKnocks++
+                deskKnockAt = now
+                deskKnockSize = kick
+            }
+            lastKnockAt = now
+        }
+        if (deskKnocks > 0 && now - deskKnockAt > 1_000) {
+            closeKnock()
+            val count = deskKnocks
+            deskKnocks = 0
+            if (count !in 2..3) return
+            if (!deskQuiet || deskSmallest < 0.33f || deskLargest > deskSmallest * 6) {
+                say("back tap: ignored $count knocks on the desk (quiet=$deskQuiet, ${"%.2f".format(deskSmallest)}–${"%.2f".format(deskLargest)})")
+                return
+            }
+            // Hand the run to the usual ending (angle check, then the 0.5 s hold).
+            unsettled = false
+            taps = count
+            lastPeakAt = deskKnockAt
+        }
+    }
+
+    private fun closeKnock() {
+        deskSmallest = minOf(deskSmallest, deskKnockSize)
+        deskLargest = maxOf(deskLargest, deskKnockSize)
+    }
+
+    /** Lying face down, within ~25° of flat (the screen faces -z). */
+    private fun isFaceDown(): Boolean {
         val g = sqrt(gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2])
-        return g > 5f && abs(gravity[2]) / g > 0.9f
+        return g > 5f && -gravity[2] / g > 0.9f
     }
 
     /** Cosine of the angle between two gravity readings (1 = same direction). */

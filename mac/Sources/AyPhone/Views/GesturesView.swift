@@ -26,7 +26,7 @@ struct GesturesView: View {
                 Glass(padding: 14, radius: 16) {
                     HStack(spacing: 12) {
                         IconBadge(symbol: "iphone.gen3.radiowaves.left.and.right", colors: [Theme.indigo, Theme.pink], size: 32)
-                        Text("Turn on **Back tap** in AyPhone's Settings on your phone. Taps work best with the phone flat on a desk or held steady, while it's connected and its screen is on, or lying flat with the screen off if you turn that on there. When several rules fit, the most specific one wins: a meeting beats \u{201C}At any time\u{201D}.")
+                        Text("Turn on **Back tap** in AyPhone's Settings on your phone. Taps work while it's connected and its screen is off: face down on a desk, or in a pocket or hand if you turn that on there. Only taps on the back count, and nothing is sent while you use the phone. When several rules fit, the most specific one wins: a meeting beats \u{201C}At any time\u{201D}.")
                             .font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

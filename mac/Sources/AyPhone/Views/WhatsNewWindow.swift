@@ -98,7 +98,7 @@ private struct WhatsNewView: View {
     private var featurePages: [TourPage] {
         [
             TourPage(title: "Tap the back of your phone",
-                     body: "Double or triple tap your phone's back, shake it or flip it face down, and this Mac plays or pauses, takes a screenshot, mutes you in a meeting and more. Works with its screen off too, lying on your desk. Make your own rules in Gestures; turn on Back tap in Settings on your phone.",
+                     body: "Double or triple tap your phone's back, shake it or flip it face down, and this Mac plays or pauses, takes a screenshot, mutes you in a meeting and more. Works with its screen off: face down on your desk, or in your pocket while you present. Make your own rules in Gestures; turn on Back tap in Settings on your phone.",
                      art: { AnyView(BackTapArt(t: $0)) }),
             TourPage(title: "Your phone as a dial",
                      body: "Lay your phone flat and turn it, or turn the knob on its screen: zoom in Figma, change slides, skip through a video, change the volume or scroll. In Control → Dial on your phone.",

@@ -181,7 +181,7 @@ internal fun WhatsNewTour(tour: Boolean, notes: List<String>, done: () -> Unit) 
 @Composable
 private fun whatsNewPages(): List<TourPage> = androidx.compose.runtime.remember {
     listOf(
-        TourPage("Tap the back of your phone", "Double or triple tap its back, shake it or flip it face down, and your Mac plays or pauses, takes a screenshot, mutes you in a meeting and more. Even with the screen off, lying on your desk. Turn on Back tap in Settings; your Mac's Gestures page sets what each does.") { BackTapArt(it) },
+        TourPage("Tap the back of your phone", "Double or triple tap its back, shake it or flip it face down, and your Mac plays or pauses, takes a screenshot, mutes you in a meeting and more. Works with the screen off: face down on your desk, or in your pocket while you present. Turn on Back tap in Settings; your Mac's Gestures page sets what each does.") { BackTapArt(it) },
         TourPage("Your phone as a dial", "Lay it flat and turn it, or turn the knob on screen: zoom in Figma, change slides, skip through a video, change the volume or scroll. In Control → Dial.") { DialArt(it) },
         TourPage("Desk mode", "Stand your phone by your Mac as a desk clock with your Mac's music, battery and messages, like StandBy. Five layouts to swipe through. Switch it on in Settings → Desk mode.") { DeskArt(it) },
         TourPage("Meeting nudges", "A minute before a meeting on your calendar, a nudge with Join on Mac or Join here. Works with Teams, Zoom, Meet and Webex links. Switch it on in Settings.") { MeetingArt(it) },
