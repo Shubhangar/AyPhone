@@ -168,6 +168,11 @@ object BackTap : SensorEventListener {
     private var historyAt = 0
     private val reference = FloatArray(3)
     private var moved = false
+    /** A finished run of taps, sent once the phone has stayed put for half a second. */
+    private var pending: String? = null
+    private var pendingAt = 0L
+    private val settled = FloatArray(3)
+    private var movingSamples = 0
 
     // ---- Shake: strong back-and-forth movement, a few times in under a second.
     private var shakes = 0
@@ -180,7 +185,7 @@ object BackTap : SensorEventListener {
     private var flipped = false
 
     private fun reset() {
-        taps = 0; shakes = 0; noise = 0.3f; aboveSince = 0L; flipped = false; faceDownSince = 0L
+        taps = 0; shakes = 0; noise = 0.3f; aboveSince = 0L; flipped = false; faceDownSince = 0L; pending = null
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -203,8 +208,22 @@ object BackTap : SensorEventListener {
         if ("shake" in wanted) detectShake(now, hx, hy, hz)
         if ("flip" in wanted) detectFlip(now, gravity[2])
 
+        // A finished run waits a moment before it's sent (see `pending`).
+        pending?.let { gesture ->
+            val stillHere = angleCos(reference, gravity) >= 0.94f && angleCos(settled, gravity) >= 0.985f
+            if (sqrt(hx * hx + hy * hy + hz * hz) > 1.5f) movingSamples++
+            when {
+                // Longer movement than a tap (~100 ms at 200 Hz), turning, or more knocks: picked up.
+                !stillHere || movingSamples > 20 || taps > 0 -> {
+                    pending = null
+                    Log.i(TAG, "back tap: ignored $gesture, the phone was picked up")
+                }
+                now - pendingAt >= 500 -> { pending = null; fire(gesture) }
+            }
+        }
+
         // A run of taps ends after a pause: count them.
-        if (taps > 0 && now - lastPeakAt > 450) {
+        if (taps > 0 && now - lastPeakAt > 450 && pending == null) {
             val count = taps
             taps = 0
             // Compared once the run is over and the reading has settled: during the taps each
@@ -214,10 +233,14 @@ object BackTap : SensorEventListener {
                 Log.i(TAG, "back tap: ignored $count taps, the phone moved")
                 return
             }
-            when (count) {
-                2 -> fire("doubleTap")
-                3 -> fire("tripleTap")
-            }
+            val gesture = when (count) { 2 -> "doubleTap"; 3 -> "tripleTap"; else -> return }
+            if (gesture !in wanted) return
+            // Picking the phone up starts with fingers knocking it while it's still flat, and the
+            // turning comes after: so a run is sent only if the phone then stays put for 0.5 s.
+            pending = gesture
+            pendingAt = now
+            gravity.copyInto(settled)
+            movingSamples = 0
         }
     }
 
