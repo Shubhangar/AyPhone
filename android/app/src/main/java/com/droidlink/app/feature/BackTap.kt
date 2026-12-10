@@ -164,8 +164,14 @@ object BackTap : SensorEventListener {
 
     // ---- Picking the phone up jolts it too, but it also turns it. A run of taps is kept only if
     // the phone is at about the same angle (within ~20°) after the taps as just before the first.
-    private val history = Array(64) { FloatArray(3) }
+    private val history = Array(128) { FloatArray(3) }
     private var historyAt = 0
+    // ---- Putting the phone down ends in knocks too, but it was moving just before them. A run
+    // counts only if it starts from a still phone: no movement longer than a tap (60 ms) in the
+    // half second before, and no turning in the ~0.4 s before.
+    private var movingSince = 0L
+    private var lastMovedAt = 0L
+    private var unsettled = false
     private val reference = FloatArray(3)
     private var moved = false
     /** A finished run of taps, sent once the phone has stayed put for half a second. */
@@ -199,6 +205,11 @@ object BackTap : SensorEventListener {
         val hy = y - gravity[1]
         val hz = z - gravity[2]
 
+        val strength = sqrt(hx * hx + hy * hy + hz * hz)
+        if (strength > 0.8f) {
+            if (movingSince == 0L) movingSince = now
+            if (now - movingSince >= 60) lastMovedAt = now
+        } else movingSince = 0L
         gravity.copyInto(history[historyAt])
         historyAt = (historyAt + 1) % history.size
 
@@ -228,6 +239,10 @@ object BackTap : SensorEventListener {
             taps = 0
             // Compared once the run is over and the reading has settled: during the taps each
             // jolt knocks the angle estimate about, which would reject the taps themselves.
+            if (unsettled) {
+                Log.i(TAG, "back tap: ignored $count taps, the phone was moving just before")
+                return
+            }
             moved = angleCos(reference, gravity) < 0.94f
             if (moved) {
                 Log.i(TAG, "back tap: ignored $count taps, the phone moved")
@@ -265,6 +280,8 @@ object BackTap : SensorEventListener {
                     firstTapAt = now
                     // The angle ~200 ms before this tap (200 Hz), before any pick-up began.
                     history[(historyAt - 40 + history.size) % history.size].copyInto(reference)
+                    val earlier = history[historyAt]  // the oldest: ~0.64 s ago
+                    unsettled = now - lastMovedAt < 500 || angleCos(earlier, reference) < 0.995f
                 }
                 taps++
                 lastPeakAt = now
