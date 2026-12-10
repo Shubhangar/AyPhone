@@ -8,8 +8,8 @@ You need both apps:
 
 | | Download | Needs |
 |---|---|---|
-| **Mac** | [AyPhone-0.1.21-mac.dmg](https://github.com/Shubhangar/AyPhone/releases/download/v0.1.21/AyPhone-0.1.21-mac.dmg) | macOS 14 or later, Apple silicon or Intel |
-| **Android phone** | [AyPhone-0.1.21-android.apk](https://github.com/Shubhangar/AyPhone/releases/download/v0.1.21/AyPhone-0.1.21-android.apk) | Android 10 or later |
+| **Mac** | [AyPhone-0.1.22-mac.dmg](https://github.com/Shubhangar/AyPhone/releases/download/v0.1.22/AyPhone-0.1.22-mac.dmg) | macOS 14 or later, Apple silicon or Intel |
+| **Android phone** | [AyPhone-0.1.22-android.apk](https://github.com/Shubhangar/AyPhone/releases/download/v0.1.22/AyPhone-0.1.22-android.apk) | Android 10 or later |
 
 Then follow the **[installation guide](dist/INSTALL.md)**: drag the Mac app to Applications, install the APK on the phone, and pair by scanning the QR code on the Mac. All versions are on the [Releases page](https://github.com/Shubhangar/AyPhone/releases/latest).
 
@@ -39,12 +39,16 @@ Then follow the **[installation guide](dist/INSTALL.md)**: drag the Mac app to A
 | Deck | Big buttons on the phone for the app in front on the Mac (Figma, Zoom, Teams, Slack, Chrome, Safari, Spotify, Music, VS Code, Keynote, and a general set), each pressing that app's shortcut |
 | Scan to Mac | From the Mac's menu bar or the phone: scan a document (opens on the Mac as a PDF), read printed text (pasted where the Mac's cursor is) or take a photo (pasted into the app in front). On-device, with Google's scanner and text recognition |
 | Pad | Draw (the phone as a drawing tablet for the Mac's screen, S Pen pressure), Sign (a transparent signature pasted where you're working, saved for reuse), Mark up (pen, highlighter and eraser ink over the Mac's screen) |
+| Back tap gestures | Optional (off by default): double or triple tap the phone's back, shake it or flip it face down, and the Mac does what your rules say: "When" (at any time, a video or music is playing, in a meeting, presenting, an app in front, locked, phone ringing) + "Action" + "Do" (play/pause, skip, volume, mute the mic or camera, next slide, screenshot, lock, ring the Mac, open an app, run a Shortcut, decline a call). Each rule has its own switch; duplicates are flagged |
+| Dial | The phone as a knob: lay it flat and turn it, or turn the one on screen. Zooms in Figma and design apps, changes slides in Keynote and PowerPoint, skips through video, sets the volume while music plays, scrolls otherwise |
+| Desk mode | Optional: a StandBy-like desk display when the phone charges by the Mac, or stands sideways while locked. Five layouts (Dashboard, Big clock, Analog, Music, Photos), red and dim at night, stays on (dims and sleeps at 15% off the charger) |
+| Meeting nudges | Optional: a minute before a meeting (Teams, Zoom, Meet, Webex links) on the phone's or Mac's calendar, a nudge with Join on Mac or Join here |
 | While you were away | Optional (off by default): when you unlock the Mac, a short summary of what came in on the phone while you were away, made by Apple Intelligence on the Mac (macOS 26+, Apple silicon). Nothing leaves the Mac |
 | Phone as a remote | Lock the Mac, make it ring (Find my Mac), control its music and volume (with what's playing and whether it's paused), or use the phone as its trackpad and keyboard (with the phone keyboard's suggestions and autocorrect) |
 | Battery, Find my phone, open links on the other device | ✅ Battery warnings both ways (low, fully charged); the Mac's battery shows on the phone and its widget |
 | Android widget | One row: the Mac's battery and connection with Send files, Lock, Play/Pause and Mute. Stretched to two rows: also Screen share, Trackpad, Find my Mac and big media controls |
 | Updates | Both apps check GitHub for new releases and show "Update available" (and a notification, once per version). One click or tap installs it; only builds signed with the same key are accepted |
-| Connection | One-time QR pairing, AES-256-GCM, Bonjour discovery, USB forwarding turns on automatically when you plug in |
+| Connection | One-time QR pairing, AES-256-GCM, Bonjour discovery, USB forwarding turns on automatically when you plug in. Bluetooth when Wi-Fi can't reach the Mac; choose Automatic, Wi-Fi only or Bluetooth only on the phone |
 
 The wire protocol is documented in [PROTOCOL.md](PROTOCOL.md).
 
