@@ -143,6 +143,22 @@ final class BluetoothCallAudio: NSObject, ObservableObject {
         if !isReady { connect() }
     }
 
+    /// The Mac woke but the phone hasn't come back. On networks where the Mac's Wi-Fi beacon can't
+    /// reach the phone, the phone waits for the Mac's Bluetooth to reconnect, but this link can
+    /// survive the sleep, so the phone sees nothing change. Reconnecting it is the sign. Never
+    /// during a call, and only while awake (the caller checks).
+    func nudgePhone() {
+        guard enabled, !paused, isReady, !callActive, !ringing, handsFree != nil else { return }
+        log.notice("phone not back after the wake: reconnecting hands-free so it sees the Mac is awake")
+        retryTimer?.invalidate()
+        connectTimeout?.invalidate()
+        detachHandsFree()
+        status = .connecting("phone")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated { self?.connect() }
+        }
+    }
+
     func connect() {
         retryTimer?.invalidate()
         guard enabled, !paused else { return }

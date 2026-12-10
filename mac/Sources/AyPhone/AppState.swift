@@ -202,6 +202,13 @@ final class AppState: ObservableObject {
 
     let server: LinkRouter
     let files = FileTransfers()
+    let meetings = MeetingNudges()
+    /// Back tap rules (Gestures page).
+    let gestures = Gestures()
+    /// Meeting nudges on the phone (Overview switch); asks for Calendar access when turned on.
+    @Published var meetingNudges = UserDefaults.standard.bool(forKey: "meetingNudges") {
+        didSet { meetings.enabled = meetingNudges }
+    }
     let adb = AdbManager()
     let bluetooth = BluetoothCallAudio()
     let mirror = MirrorSession()
@@ -386,6 +393,20 @@ final class AppState: ObservableObject {
         away.enabled = { [weak self] in self?.awaySummaryEnabled == true }
         away.showAll = { [weak self] in self?.showMainWindow() }
         away.start()
+        gestures.nowPlaying = { [weak self] in self?.nowPlaying.state ?? NowPlaying.State() }
+        gestures.frontApp = { [weak self] in self?.frontApp?.bundleIdentifier }
+        gestures.phoneRinging = { [weak self] in self?.call?.state == "ringing" }
+        gestures.callAction = { [weak self] in self?.callAction($0) }
+        gestures.findMac = { [weak self] in
+            MacRemote.find(true) { [weak self] in
+                var stopped = Msg("findMac"); stopped.action = "stopped"
+                self?.server.send(stopped)
+            }
+        }
+        gestures.onRulesChange = { [weak self] in self?.sendGestures() }
+        meetings.isConnected = { [weak self] in self?.connected == true }
+        meetings.send = { [weak self] in self?.server.send($0) }
+        meetings.start()
         updater.onNewRelease = { [weak self] version, ready in self?.notifier.updateAvailable(version, ready: ready) }
         updater.autoDownload = { [weak self] in self?.autoUpdate == true }
         // After the launch animation: what's new, if AyPhone was just updated.
@@ -393,7 +414,10 @@ final class AppState: ObservableObject {
             MainActor.assumeIsolated { if let self { WhatsNew.showIfDue(state: self) } }
         }
         updater.start()
-        nowPlaying.onChange = { [weak self] _ in self?.sendNowPlaying() }
+        nowPlaying.onChange = { [weak self] _ in
+            self?.sendNowPlaying()
+            self?.sendDialMode()
+        }
         frontApp = NSWorkspace.shared.frontmostApplication.flatMap { $0.bundleIdentifier == Bundle.main.bundleIdentifier ? nil : $0 }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -468,7 +492,18 @@ final class AppState: ObservableObject {
         // data wakes the phone and it answers. Only a phone that misses several pings is gone.
         watchdog = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.connected else { return }
+                guard let self else { return }
+                // Asleep without having been told (see Power): act as on "will sleep", so the
+                // phone stops calling and the brief maintenance wakes stay brief.
+                if !self.systemAsleep, !Power.fullyAwake {
+                    linkLog.notice("Mac is in a maintenance wake without a sleep notice; treating it as asleep")
+                    self.systemAsleep = true
+                    self.sleptAt = Date()
+                    self.bluetooth.pause()
+                    if self.connected { self.server.send(Msg("macSleep")) { [weak self] in self?.server.disconnect() } }
+                    return
+                }
+                guard self.connected else { return }
                 let silent = Date().timeIntervalSince(self.lastFrameAt)
                 if silent > 75 {
                     callLog.notice("no answer from the phone for \(Int(silent), privacy: .public)s; dropping the link")
@@ -502,6 +537,13 @@ final class AppState: ObservableObject {
         Task {
             try? await Task.sleep(for: .seconds(2))
             await adb.enableReverse()
+        }
+        // On a different Wi-Fi the beacon never reaches the phone: if it isn't back in a few
+        // seconds, give it the Bluetooth sign (checklist row 6).
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self, !self.connected, !self.systemAsleep, Power.fullyAwake else { return }
+            self.bluetooth.nudgePhone()
         }
     }
 
@@ -602,6 +644,7 @@ final class AppState: ObservableObject {
         guard app.bundleIdentifier != frontApp?.bundleIdentifier else { return }
         frontApp = app
         sendDeck()
+        sendDialMode()
     }
 
     /// The Deck for the app in front: its name, whether it has its own layout, and the buttons.
@@ -633,6 +676,32 @@ final class AppState: ObservableObject {
     }
 
     /// Whether the Mac is playing, and what, for the phone's play/pause button.
+    /// The dial's mode for what's in front and playing now.
+    private var dialMode: Dial.Mode { Dial.mode(front: frontApp?.bundleIdentifier, playing: nowPlaying.state) }
+    private var sentDialMode: Dial.Mode?
+
+    /// Tells the phone what its dial does now (when that changes).
+    private func sendDialMode(force: Bool = false) {
+        guard connected else { return }
+        let mode = dialMode
+        guard force || mode != sentDialMode else { return }
+        sentDialMode = mode
+        var m = Msg("dialMode")
+        m.action = mode.rawValue
+        m.title = mode.title
+        m.name = frontApp?.localizedName
+        m.text = mode.pressTitle
+        m.x = mode.degreesPerStep
+        server.send(m)
+    }
+
+    /// Which gestures the phone should listen for (only those a switched-on rule uses).
+    private func sendGestures() {
+        guard connected else { return }
+        var m = Msg("gestures"); m.actions = gestures.gesturesInUse
+        server.send(m)
+    }
+
     private func sendNowPlaying() {
         let state = nowPlaying.state
         var m = Msg("macNowPlaying"); m.playing = state.playing; m.title = state.title; m.artist = state.artist
@@ -654,8 +723,8 @@ final class AppState: ObservableObject {
         lastFrameAt = Date()
         switch m.type {
         case "hello":
-            if systemAsleep {
-                linkLog.notice("phone connected while the Mac is asleep; turning it away")
+            if systemAsleep || !Power.fullyAwake {
+                linkLog.notice("phone connected while the Mac is asleep (notified: \(self.systemAsleep, privacy: .public)); turning it away")
                 server.send(Msg("macSleep")) { [weak self] in self?.server.disconnect() }
                 return
             }
@@ -677,6 +746,8 @@ final class AppState: ObservableObject {
             sendNowPlaying()
             sendDeck()
             sendFeatures()
+            sendGestures()
+            sendDialMode(force: true)
             // The Pad's drawing area takes the screen's shape.
             if let frame = NSScreen.screens.first?.frame {
                 var screen = Msg("macScreen"); screen.width = Int(frame.width); screen.height = Int(frame.height)
@@ -695,6 +766,12 @@ final class AppState: ObservableObject {
             askForPastePermissionOnce()
         case "ping":
             server.send(Msg("pong"))
+        case "dial":
+            if m.action == "press" { Dial.press(mode: dialMode) } else { Dial.turn(Int(m.x ?? 0), mode: dialMode) }
+        case "gesture":
+            gestures.handle(m.action ?? "")
+        case "joinMeeting":
+            if let url = m.url { meetings.join(url) }
         case "awaySummary":
             if AwaySummary.isAvailable { awaySummaryEnabled = m.on ?? false }
         case "padPointer":

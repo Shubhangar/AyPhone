@@ -66,10 +66,11 @@ enum MacRemote {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.contentView = NSHostingView(rootView: FoundItView {
+        // Never key: its button must take the first click (see PanelHostingView).
+        panel.contentView = PanelHostingView(rootView: AnyView(FoundItView {
             stopFinding()
             onStop()
-        })
+        }))
         panel.setFrameOrigin(NSPoint(x: screen.frame.midX - size.width / 2, y: screen.frame.midY - size.height / 2))
         panel.orderFrontRegardless()
         findWindow = panel

@@ -20,6 +20,8 @@ object Notifications {
     const val UPDATE_ID = 3
     const val STATUS_ID = 1
     const val MIRROR_ID = 2
+    const val BLUETOOTH_STUCK_ID = 4
+    private const val PROBLEMS = "problems"
     private val nextId = AtomicInteger(100)
 
     fun createChannels(ctx: Context) {
@@ -33,7 +35,29 @@ object Notifications {
         nm.createNotificationChannel(
             NotificationChannel(UPDATES, "AyPhone updates", NotificationManager.IMPORTANCE_DEFAULT)
         )
+        nm.createNotificationChannel(
+            NotificationChannel(PROBLEMS, "Connection problems", NotificationManager.IMPORTANCE_DEFAULT)
+        )
     }
+
+    /** The Mac's Bluetooth answers but its AyPhone service doesn't (see Link.macBluetoothStuck). */
+    fun macBluetoothStuck(ctx: Context, macName: String) {
+        val open = PendingIntent.getActivity(ctx, 12, Intent(ctx, com.droidlink.app.ui.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(ctx, PROBLEMS)
+            .setSmallIcon(R.drawable.ic_stat_ayphone)
+            .setContentTitle("$macName's Bluetooth isn't answering")
+            .setContentText("Turn Bluetooth off and on on your Mac, then open AyPhone.")
+            .setStyle(Notification.BigTextStyle().bigText(
+                "AyPhone can reach your Mac over Bluetooth, but the Mac doesn't let it connect. This happens sometimes after the Mac wakes up. Turn Bluetooth off and on on the Mac (Control Center), then open AyPhone here."
+            ))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java).notify(BLUETOOTH_STUCK_ID, n)
+    }
+
+    fun clearMacBluetoothStuck(ctx: Context) =
+        ctx.getSystemService(NotificationManager::class.java).cancel(BLUETOOTH_STUCK_ID)
 
     /** A new version is out: tapping opens AyPhone; Update opens it and starts installing. */
     fun updateAvailable(ctx: Context, version: String, ready: Boolean = false) {

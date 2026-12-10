@@ -24,9 +24,9 @@ fi
 
 # Java's network connections time out here over IPv6; prefer IPv4 for dependency downloads.
 export JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true"
-"$GRADLE" assembleRelease --no-daemon --console=plain -q
+"$GRADLE" assembleGithubRelease --no-daemon --console=plain -q
 
 VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
 mkdir -p ../dist
-cp app/build/outputs/apk/release/app-release.apk "../dist/AyPhone-$VERSION-android.apk"
+cp app/build/outputs/apk/github/release/app-github-release.apk "../dist/AyPhone-$VERSION-android.apk"
 echo "Built $(cd ../dist && pwd)/AyPhone-$VERSION-android.apk"

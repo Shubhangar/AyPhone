@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Service
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -79,7 +81,12 @@ class LinkService : Service() {
      */
     private val macNearbyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED) {
+            if (intent.action == BluetoothDevice.ACTION_ACL_CONNECTED || intent.action == BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED) {
+                // The hands-free (calls) link reconnecting counts too: the radio link may have
+                // stayed up while the Mac slept, so only the hands-free link shows it waking.
+                if (intent.action == BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED &&
+                    intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) != BluetoothProfile.STATE_CONNECTED
+                ) return
                 val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 val computer = try {
                     device?.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER
@@ -93,6 +100,20 @@ class LinkService : Service() {
             Link.macNearby()
         }
     }
+
+    /** Desk mode opens when the phone is plugged in (if switched on and connected). */
+    private val plugIn = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = com.droidlink.app.feature.DeskMode.pluggedIn(context)
+    }
+
+    /** Back tap only listens while the screen is on. */
+    private val screenForBackTap = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            com.droidlink.app.feature.BackTap.update(context)
+            if (intent.action == Intent.ACTION_SCREEN_ON) com.droidlink.app.feature.DeskMode.screenOn(context)
+        }
+    }
+
 
     override fun onCreate() {
         super.onCreate()
@@ -113,8 +134,14 @@ class LinkService : Service() {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
         registerReceiver(macNearbyReceiver, IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
+        })
+        registerReceiver(plugIn, IntentFilter(Intent.ACTION_POWER_CONNECTED))
+        registerReceiver(screenForBackTap, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
         })
         discovery = Discovery(this)
         discovery.listen()
@@ -128,11 +155,19 @@ class LinkService : Service() {
             combine(Link.state, Link.macName, Link.transport) { s, n, t -> Triple(s, n, t) }
                 .collect { (state, name, transport) ->
                     Notifications.updateStatus(this@LinkService, Notifications.status(this@LinkService, state, name, transport))
+                    com.droidlink.app.feature.BackTap.update(this@LinkService)
                     // Look for the Mac on Wi-Fi while disconnected, and while on the Bluetooth fallback.
                     if (state == Link.State.Connecting || transport == "Bluetooth") discovery.start() else discovery.stop()
                 }
         }
         Link.start()
+        // Meeting nudges from this phone's calendars (when switched on).
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            while (true) {
+                com.droidlink.app.feature.MeetingNudge.checkPhoneCalendar(this@LinkService)
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
         // Look for a new version now and then (Updates.check notifies once per version).
         scope.launch {
             while (true) {
@@ -166,6 +201,10 @@ class LinkService : Service() {
     override fun onDestroy() {
         scope.cancel()
         unregisterReceiver(Battery.receiver)
+        try { unregisterReceiver(screenForBackTap) } catch (_: IllegalArgumentException) {}
+        try { unregisterReceiver(plugIn) } catch (_: IllegalArgumentException) {}
+        com.droidlink.app.feature.BackTap.wanted = emptySet()
+        com.droidlink.app.feature.BackTap.update(this)
         unregisterReceiver(PhoneScreen.receiver)
         unregisterReceiver(macNearbyReceiver)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)

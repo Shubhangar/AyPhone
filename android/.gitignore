@@ -6,3 +6,4 @@ local.properties
 # Release signing key and its passwords: back these up privately, never commit them.
 keystore.properties
 keystore/
+.kotlin/

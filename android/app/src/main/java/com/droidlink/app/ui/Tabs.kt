@@ -22,6 +22,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,10 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -250,7 +255,22 @@ internal fun SmartCard(steps: List<SetupStep>, goTo: (Tab) -> Unit) {
     val missing = steps.count { !it.optional && !it.done }
     val file = arriving
     val bat = battery
+    // The GitHub and Google Play versions are separate apps (com.droidlink.app, com.ayphone.app);
+    // with both installed, both would connect to the Mac.
+    val other = if (ctx.packageName == "com.ayphone.app") "com.droidlink.app" else "com.ayphone.app"
+    val otherInstalled = try {
+        ctx.packageManager.getPackageInfo(other, 0); true
+    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+        false
+    }
+    val btStuck by Link.macBluetoothStuck.collectAsStateWithLifecycle()
     when {
+        btStuck && !connected -> ContextCard(Icons.Filled.BluetoothDisabled, "Your Mac's Bluetooth isn't answering", "Turn Bluetooth off and on on your Mac, then tap here to try again") {
+            Link.macNearby()
+        }
+        otherInstalled -> ContextCard(Icons.Filled.Warning, "Two AyPhone apps are installed", "Tap to remove the other one, so only one connects to your Mac") {
+            ctx.startActivity(Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:$other")))
+        }
         file != null -> ContextCard(Icons.Filled.Download, "Receiving ${file.first}", null, progress = file.second)
         connected && bat != null && !bat.charging && bat.level <= 15 ->
             ContextCard(Icons.Filled.BatteryAlert, "Your Mac is at ${bat.level}%", "Plug it in soon.")
@@ -371,6 +391,8 @@ internal fun ControlTab() {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RemoteButton("Trackpad", Icons.Filled.Mouse, false, Modifier.weight(1f)) { ctx.startActivity(Intent(ctx, TrackpadActivity::class.java)) }
         RemoteButton("Pad", Icons.Filled.Draw, false, Modifier.weight(1f)) { ctx.startActivity(Intent(ctx, PadActivity::class.java)) }
+        RemoteButton("Dial", Icons.Filled.TrackChanges, false, Modifier.weight(1f)) { ctx.startActivity(Intent(ctx, DialActivity::class.java)) }
+        RemoteButton("Desk", Icons.Filled.NightsStay, false, Modifier.weight(1f)) { com.droidlink.app.feature.DeskMode.open(ctx) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RemoteButton("Lock Mac", Icons.Filled.Lock, false, Modifier.weight(1f)) { MacControl.lock() }
@@ -507,6 +529,9 @@ internal fun SettingsTab(paired: Boolean, steps: List<SetupStep>, actions: HomeA
             }
         }
     }
+    MeetingNudgesCard()
+    BackTapCard()
+    DeskModeCard()
     SectionTitle("Setup")
     SetupSection(steps)
     SectionTitle("Your Mac")
@@ -526,6 +551,10 @@ internal fun SettingsTab(paired: Boolean, steps: List<SetupStep>, actions: HomeA
             }
         }
     }
+    if (paired) {
+        SectionTitle("Connection")
+        ConnectionChooser()
+    }
     val activity by ActivityLog.entries.collectAsStateWithLifecycle()
     if (paired && activity.isNotEmpty()) {
         SectionTitle("Activity")
@@ -538,7 +567,7 @@ internal fun SettingsTab(paired: Boolean, steps: List<SetupStep>, actions: HomeA
             "Clipboard: copy here, then press ⌘V on your Mac to paste it (keep the phone unlocked). Copies on the Mac arrive here automatically.",
             style = MaterialTheme.typography.bodySmall, color = Secondary
         )
-        TextButton(onClick = {
+        if (Updates.enabled) TextButton(onClick = {
             scope.launch {
                 Updates.check(ctx, force = true)
                 if (Updates.available.value == null) Toast.makeText(ctx, "You have the latest version", Toast.LENGTH_SHORT).show()
@@ -546,7 +575,7 @@ internal fun SettingsTab(paired: Boolean, steps: List<SetupStep>, actions: HomeA
         }) { Text("Check for updates", color = Cyan) }
         TextButton(onClick = actions.whatsNew) { Text("What's new", color = Cyan) }
     }
-    GlassCard(padding = 16) {
+    if (Updates.enabled) GlassCard(padding = 16) {
         var auto by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Updates.autoDownload(ctx)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -570,4 +599,151 @@ internal fun SettingsTab(paired: Boolean, steps: List<SetupStep>, actions: HomeA
 @Composable
 private fun TabTitle(text: String) {
     Text(text, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+}
+
+/** Settings → Connection: Automatic, Wi-Fi only or Bluetooth only. Applies straight away. */
+@Composable
+private fun ConnectionChooser() {
+    val mode by Link.mode.collectAsStateWithLifecycle()
+    val transport by Link.transport.collectAsStateWithLifecycle()
+    GlassCard(padding = 16) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            listOf(Link.Mode.Auto to "Automatic", Link.Mode.WiFi to "Wi-Fi", Link.Mode.Bluetooth to "Bluetooth").forEach { (m, label) ->
+                val on = m == mode
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) Indigo else Color.Transparent)
+                        .clickable { Link.setMode(m) }.padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (on) Color.White else Secondary)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            when (mode) {
+                Link.Mode.Auto -> "USB or Wi-Fi when they reach your Mac, Bluetooth when they don't, and back to Wi-Fi as soon as it can."
+                Link.Mode.WiFi -> "USB or Wi-Fi only. On a network that keeps devices apart, AyPhone won't connect."
+                Link.Mode.Bluetooth -> "Always over Bluetooth, even when Wi-Fi works. Notifications, messages, calls and copied text work; screen mirroring, your phone's apps and copied images need Wi-Fi or USB."
+            } + (transport?.let { " Now: $it." } ?: ""),
+            style = MaterialTheme.typography.bodySmall, color = Secondary
+        )
+    }
+}
+
+/** Settings → Meeting nudges: a buzz a minute before a meeting on this phone's calendars. */
+@Composable
+private fun MeetingNudgesCard() {
+    val ctx = LocalContext.current
+    var on by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.MeetingNudge.enabled(ctx) && com.droidlink.app.feature.MeetingNudge.allowed(ctx))
+    }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        com.droidlink.app.feature.MeetingNudge.setEnabled(ctx, granted)
+        on = granted
+    }
+    GlassCard(padding = 16) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Meeting nudges", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "A buzz a minute before a meeting on this phone's calendars (Outlook, Google, Samsung), with Join on Mac for Teams, Zoom and Meet links. Calendars stay on this phone.",
+                    style = MaterialTheme.typography.bodySmall, color = Secondary
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(
+                checked = on,
+                onCheckedChange = { want ->
+                    if (want && !com.droidlink.app.feature.MeetingNudge.allowed(ctx)) ask.launch(android.Manifest.permission.READ_CALENDAR)
+                    else { com.droidlink.app.feature.MeetingNudge.setEnabled(ctx, want); on = want }
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = Cyan, checkedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.12f))
+            )
+        }
+    }
+}
+
+/** Settings → Back tap. What each gesture does is set on the Mac (AyPhone → Gestures). */
+@Composable
+private fun BackTapCard() {
+    val ctx = LocalContext.current
+    var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.BackTap.enabled(ctx)) }
+    GlassCard(padding = 16) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Back tap", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Double or triple tap the back of your phone, shake it or flip it face down to control your Mac. Choose what each does on the Mac: AyPhone → Gestures. Works while connected with the screen on.",
+                    style = MaterialTheme.typography.bodySmall, color = Secondary
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(
+                checked = on,
+                onCheckedChange = { want -> on = want; com.droidlink.app.feature.BackTap.setEnabled(ctx, want) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Cyan, checkedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.12f))
+            )
+        }
+    }
+}
+
+/** Settings → Desk mode: when charging, and/or when not charging (a locked phone standing sideways). */
+@Composable
+private fun DeskModeCard() {
+    val ctx = LocalContext.current
+    var charging by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.DeskMode.whenCharging(ctx)) }
+    var unplugged by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.DeskMode.whenUnplugged(ctx)) }
+    val switchColors = SwitchDefaults.colors(checkedTrackColor = Cyan, checkedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.12f))
+    GlassCard(padding = 16) {
+        Text("Desk mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            "A desk display while the phone sits by your Mac: a big clock, your Mac's music and battery, and new messages. Open it any time from Control → Desk.",
+            style = MaterialTheme.typography.bodySmall, color = Secondary
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("When charging", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text("Opens when you plug the phone in, and stays on like a bedside clock until you unplug.", style = MaterialTheme.typography.bodySmall, color = Secondary)
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(checked = charging, onCheckedChange = { charging = it; com.droidlink.app.feature.DeskMode.setWhenCharging(ctx, it) }, colors = switchColors)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("When not charging", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text("Lock the phone and stand it sideways on the desk: waking it shows Desk mode. It stays on, dims after a minute untouched, and lets the screen sleep at 15% battery. Unlocking closes it.", style = MaterialTheme.typography.bodySmall, color = Secondary)
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(checked = unplugged, onCheckedChange = { unplugged = it; com.droidlink.app.feature.DeskMode.setWhenUnplugged(ctx, it) }, colors = switchColors)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Layout", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text("Swipe sideways in Desk mode to switch.", style = MaterialTheme.typography.bodySmall, color = Secondary)
+        Spacer(Modifier.height(8.dp))
+        var layout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.droidlink.app.feature.DeskMode.layout(ctx)) }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (option in com.droidlink.app.feature.DeskMode.Layout.entries) {
+                val selected = option == layout
+                Box(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(if (selected) Cyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.07f))
+                        .border(1.dp, if (selected) Cyan else Color.Transparent, RoundedCornerShape(50))
+                        .clickable { layout = option; com.droidlink.app.feature.DeskMode.setLayout(ctx, option) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(option.title, style = MaterialTheme.typography.bodySmall, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) Color.White else Secondary)
+                }
+            }
+        }
+    }
 }

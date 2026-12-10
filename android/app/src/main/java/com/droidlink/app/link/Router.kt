@@ -80,6 +80,18 @@ object Router {
             "getPhoto" -> Photos.send(ctx, m.optString("id"))
             "screenshotSync" -> Photos.setScreenshotSync(ctx, m.optBoolean("on"))
             "findMac" -> if (m.optString("action") == "stopped") MacControl.finding.value = false
+            "meeting" -> main.post { com.droidlink.app.feature.MeetingNudge.show(ctx, m) }
+            // What the phone's dial does now (Dial.swift).
+            "dialMode" -> com.droidlink.app.ui.MacDial.mode.value = com.droidlink.app.ui.MacDial.Mode(
+                m.optString("action", "scroll"), m.optString("title", "Scroll"), m.optString("name").ifEmpty { null },
+                m.optString("text").ifEmpty { null }, m.optDouble("x", 3.0)
+            )
+            // Which gestures the Mac's switched-on Back tap rules use.
+            "gestures" -> main.post {
+                val list = m.optJSONArray("actions")
+                com.droidlink.app.feature.BackTap.wanted = (0 until (list?.length() ?: 0)).map { list!!.getString(it) }.toSet()
+                com.droidlink.app.feature.BackTap.update(ctx)
+            }
         }
     }
 }

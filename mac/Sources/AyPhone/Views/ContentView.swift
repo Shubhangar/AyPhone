@@ -7,6 +7,7 @@ enum Section: String, CaseIterable, Identifiable {
     case files = "Files"
     case photos = "Photos"
     case apps = "Apps"
+    case gestures = "Gestures"
     case pairing = "Pairing"
 
     var id: String { rawValue }
@@ -19,6 +20,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .files: "folder"
         case .photos: "photo.on.rectangle"
         case .apps: "square.grid.2x2"
+        case .gestures: "hand.tap"
         case .pairing: "qrcode"
         }
     }
@@ -46,6 +48,7 @@ struct ContentView: View {
                     case .files: FilesView()
                     case .photos: PhotosView()
                     case .apps: AppsView()
+                    case .gestures: GesturesView(gestures: state.gestures)
                     case .pairing: PairingView()
                     }
                 }

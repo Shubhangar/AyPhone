@@ -58,8 +58,12 @@ object Updates {
     fun currentVersion(ctx: Context): String =
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0"
 
+    /** The GitHub edition updates itself; the Play edition is updated by Play. */
+    val enabled = com.droidlink.app.BuildConfig.SELF_UPDATE
+
     /** At most every few hours, unless [force]d. */
     suspend fun check(ctx: Context, force: Boolean = false) = withContext(Dispatchers.IO) {
+        if (!enabled) return@withContext
         val now = System.currentTimeMillis()
         if (!force && now - lastCheck < 3 * 3600_000L) return@withContext
         lastCheck = now

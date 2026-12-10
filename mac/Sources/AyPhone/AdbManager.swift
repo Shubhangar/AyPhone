@@ -9,7 +9,10 @@ private let log = Logger(subsystem: "com.ayphone.mac", category: "adb")
 /// clipboard, and scrcpy for mirroring, app windows and the phone camera.
 @MainActor
 final class AdbManager: ObservableObject {
+    /// The phone app from GitHub and the website. The Google Play version is `com.ayphone.app`
+    /// (Play had `com.droidlink.app` taken) and leaves out what needs adb, like READ_LOGS.
     static let phonePackage = "com.droidlink.app"
+    static let playPackage = "com.ayphone.app"
 
     @Published private(set) var adbPath: String?
     /// Serial of the plugged-in, authorized phone.
@@ -276,6 +279,14 @@ final class AdbManager: ObservableObject {
             return false
         }
         let pkg = Self.phonePackage
+        let installed = await adb(["shell", "pm", "list", "packages", pkg]).output
+        if !installed.contains("package:\(pkg)\n"), !installed.hasSuffix("package:\(pkg)") {
+            let play = await adb(["shell", "pm", "list", "packages", Self.playPackage]).output
+            message = play.contains("package:\(Self.playPackage)")
+                ? "Automatic clipboard needs the AyPhone version from GitHub; Google Play doesn't allow it. Open AyPhone on the phone before copying instead."
+                : "AyPhone isn't installed on this phone."
+            return false
+        }
         let grant = await adb(["shell", "pm", "grant", pkg, "android.permission.READ_LOGS"])
         let overlay = await adb(["shell", "appops", "set", pkg, "SYSTEM_ALERT_WINDOW", "allow"])
         guard grant.status == 0, overlay.status == 0 else {

@@ -201,7 +201,8 @@ final class AwaySummary {
         let card = AwayCard(summary: summary, count: count,
                             showAll: { [weak self] in self?.hide(); self?.showAll() },
                             dismiss: { [weak self] in self?.hide() })
-        let host = NSHostingView(rootView: card)
+        // The panel never becomes key, so its buttons must take the first click (see PanelHostingView).
+        let host = PanelHostingView(rootView: AnyView(card))
         let size = host.fittingSize
         panel.contentView = host
         let visible = screen.visibleFrame

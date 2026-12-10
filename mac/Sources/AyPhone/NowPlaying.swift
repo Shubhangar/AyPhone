@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 
@@ -12,6 +13,24 @@ final class NowPlaying {
         var playing = false
         var title = ""
         var artist = ""
+        /// The playing app, when macOS says (e.g. "com.spotify.client").
+        var app: String?
+        /// MediaRemote's type when the app gives one (it mentions "Video" or "Music").
+        var mediaType = ""
+
+        /// Video rather than music: by the type the app reports, else by the app.
+        var isVideo: Bool {
+            if mediaType.localizedCaseInsensitiveContains("video") { return true }
+            if mediaType.localizedCaseInsensitiveContains("music") || mediaType.localizedCaseInsensitiveContains("audio") { return false }
+            guard let app else { return false }
+            return !Self.musicApps.contains(app)
+        }
+
+        static let musicApps: Set<String> = [
+            "com.spotify.client", "com.apple.Music", "com.apple.podcasts", "com.apple.iTunes",
+            "com.tidal.desktop", "com.amazon.music", "com.deezer.deezer-desktop", "fm.overcast.overcast",
+            "com.pocketcasts.mac", "com.apple.Audiobooks",
+        ]
     }
 
     private(set) var state = State()
@@ -61,9 +80,12 @@ final class NowPlaying {
             let line = buffer[buffer.startIndex..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
             guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+            let pid = json["pid"] as? Int ?? 0
             let new = State(playing: json["playing"] as? Bool ?? false,
                             title: json["title"] as? String ?? "",
-                            artist: json["artist"] as? String ?? "")
+                            artist: json["artist"] as? String ?? "",
+                            app: pid > 0 ? NSRunningApplication(processIdentifier: pid_t(pid))?.bundleIdentifier : nil,
+                            mediaType: json["mediaType"] as? String ?? "")
             guard new != state else { continue }
             state = new
             onChange(new)

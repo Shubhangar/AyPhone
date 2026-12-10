@@ -198,6 +198,10 @@ struct OverviewView: View {
                     Label("Show calls on this Mac", systemImage: "phone")
                 }
                 Divider().opacity(0.5)
+                Toggle(isOn: $state.meetingNudges) {
+                    Label("Meeting nudges on your phone", systemImage: "calendar.badge.clock")
+                }
+                Divider().opacity(0.5)
                 Toggle(isOn: $state.autoUpdate) {
                     Label("Download updates automatically", systemImage: "arrow.down.circle")
                 }

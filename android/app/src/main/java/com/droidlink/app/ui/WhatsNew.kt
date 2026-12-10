@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 object WhatsNew {
     private const val KEY = "whatsNewSeen"
     /** The version whose new features the tour shows. Raise it when the pages change. */
-    private const val TOUR_VERSION = "0.1.17"
+    private const val TOUR_VERSION = "0.1.22"
 
     /**
      * Fixes and smaller improvements, newest first: after an update, the entries newer than the
@@ -73,6 +73,12 @@ object WhatsNew {
      * release, in plain words.
      */
     private val NOTES = linkedMapOf(
+        "0.1.22" to listOf(
+            "Choose how AyPhone connects in Settings → Connection: Automatic, Wi-Fi only or Bluetooth only",
+            "Finds your Mac over Bluetooth on networks where Wi-Fi can't reach it, and right after your Mac wakes",
+            "Tells you when your Mac's Bluetooth is stuck, and how to fix it",
+            "No longer wakes your Mac while its lid is shut",
+        ),
         "0.1.21" to listOf(
             "New versions download by themselves on Wi-Fi: tap Install now when it says Update ready",
             "Updating keeps your pairing and permissions, and no longer shows setup again",
@@ -175,12 +181,10 @@ internal fun WhatsNewTour(tour: Boolean, notes: List<String>, done: () -> Unit) 
 @Composable
 private fun whatsNewPages(): List<TourPage> = androidx.compose.runtime.remember {
     listOf(
-        TourPage("Everything in four tabs", "Home shows your Mac and what you'll want next. Control, Send and Settings hold the rest.") { TabsArt(it) },
-        TourPage("Deck", "Big buttons for the app in front on your Mac, like Figma, Zoom or Spotify. They change as you switch apps. In Control, or from the card on Home.") { DeckArt(it) },
-        TourPage("Scan to Mac", "Scan a document into a PDF, read printed text into wherever you're typing, or snap a photo into the app in front. In Send, or from your Mac's menu bar.") { ScanArt(it) },
-        TourPage("Pad", "Draw on your Mac with your finger or S Pen, place your signature on a PDF, or mark up its screen while you present. In Control.") { PadArt(it) },
-        TourPage("Typing on the trackpad", "Your keyboard's suggestions and autocorrect now work, and the word you're typing shows above the keys.") { TypingArt(it) },
-        TourPage("While you were away", "On Macs with Apple Intelligence: unlock and get a short summary of what came in on your phone. Made on the Mac, off until you switch it on in Settings.") { AwayArt(it) },
+        TourPage("Tap the back of your phone", "Double or triple tap its back, shake it or flip it face down, and your Mac plays or pauses, takes a screenshot, mutes you in a meeting and more. Turn on Back tap in Settings; your Mac's Gestures page sets what each does.") { BackTapArt(it) },
+        TourPage("Your phone as a dial", "Lay it flat and turn it, or turn the knob on screen: zoom in Figma, change slides, skip through a video, change the volume or scroll. In Control → Dial.") { DialArt(it) },
+        TourPage("Desk mode", "Stand your phone by your Mac as a desk clock with your Mac's music, battery and messages, like StandBy. Five layouts to swipe through. Switch it on in Settings → Desk mode.") { DeskArt(it) },
+        TourPage("Meeting nudges", "A minute before a meeting on your calendar, a nudge with Join on Mac or Join here. Works with Teams, Zoom, Meet and Webex links. Switch it on in Settings.") { MeetingArt(it) },
     )
 }
 
@@ -198,133 +202,96 @@ private fun Art(w: Int, h: Int, draw: DrawScope.(Size) -> Unit) {
 }
 
 @Composable
-private fun TabsArt(t: Float) {
-    val active = (t * 4).toInt().coerceIn(0, 3)
-    Art(240, 220) { s ->
-        // A phone with the four tabs at the bottom; the page above changes with the tab.
-        val phone = Offset(50f, 10f)
-        val pw = s.width - 100f
-        roundRect(phone, Size(pw, 200f), 26f, Color(0xFF221D3D))
-        for (row in 0 until 3) roundRect(Offset(phone.x + 14f, 30f + row * 30f), Size((pw - 28f) * (0.5f + 0.2f * ((row + active) % 3)), 18f), 9f, Faint)
-        val bar = Offset(phone.x + 8f, 150f)
-        roundRect(bar, Size(pw - 16f, 50f), 18f, Color(0xFF1C1834))
-        val slot = (pw - 16f) / 4
-        for (i in 0..3) {
-            val cx = bar.x + slot * i + slot / 2
-            if (i == active) roundRect(Offset(cx - 14f, bar.y + 8f), Size(28f, 20f), 10f, Indigo)
-            drawCircle(if (i == active) Ink else Ink.copy(alpha = 0.4f), 5f, Offset(cx, bar.y + 18f))
-            roundRect(Offset(cx - 10f, bar.y + 34f), Size(20f, 4f), 2f, if (i == active) Ink else Ink.copy(alpha = 0.3f))
-        }
-    }
-}
-
-@Composable
-private fun DeckArt(t: Float) {
-    val lit = (t * 9).toInt().coerceIn(0, 8)
-    Art(220, 230) { s ->
-        // The app in front on the Mac, then its buttons; one lights up at a time.
-        roundRect(Offset(30f, 8f), Size(34f, 34f), 10f, Color(0xFFA259FF))
-        roundRect(Offset(76f, 18f), Size(100f, 14f), 7f, Ink.copy(alpha = 0.7f))
-        val cell = (s.width - 40f) / 3
-        for (i in 0 until 9) {
-            val x = 20f + (i % 3) * cell
-            val y = 56f + (i / 3) * 58f
-            val on = i == lit
-            roundRect(Offset(x + 5f, y), Size(cell - 10f, 50f), 16f, if (on) Indigo else Faint)
-            drawCircle(if (on) Ink else Ink.copy(alpha = 0.5f), 8f, Offset(x + cell / 2, y + 25f))
-        }
-    }
-}
-
-@Composable
-private fun ScanArt(t: Float) {
+private fun BackTapArt(t: Float) {
     Art(260, 200) { s ->
-        // A page, a scan line passing over it, then the page flies to the Mac.
-        val page = Offset(20f, 30f)
-        val ps = Size(110f, 140f)
-        roundRect(page, ps, 8f, Color(0xFFF4F1FA))
-        for (l in 0 until 6) roundRect(Offset(page.x + 14f, page.y + 20f + l * 19f), Size(82f - (l % 2) * 26f, 7f), 3.5f, Color(0xFFB9B2CF))
-        if (t < 0.6f) {
-            val scan = page.y + (t / 0.6f) * ps.height
-            drawLine(Cyan, Offset(page.x - 6f, scan), Offset(page.x + ps.width + 6f, scan), 4f, StrokeCap.Round)
+        // The back of a phone tapped twice (ripples), then the Mac's screen toggles play/pause.
+        roundRect(Offset(24f, 14f), Size(84f, 172f), 18f, Color(0xFF221D3D))
+        roundRect(Offset(34f, 24f), Size(30f, 44f), 10f, Color(0xFF2E2852))
+        for (tap in listOf(0.08f, 0.24f)) {
+            val p = ((t - tap) / 0.22f)
+            if (p in 0f..1f) drawCircle(Cyan.copy(alpha = 1f - p), 8f + 34f * p, Offset(66f, 116f), style = Stroke(3f))
         }
-        val mac = Offset(s.width - 120f, 56f)
-        roundRect(mac, Size(108f, 72f), 8f, Color(0xFF2A2547))
-        roundRect(Offset(mac.x - 8f, mac.y + 72f), Size(124f, 10f), 5f, Color(0xFF3A3360))
-        val fly = ((t - 0.6f) / 0.35f).coerceIn(0f, 1f)
-        if (fly > 0f) {
-            val from = Offset(page.x + ps.width / 2, page.y + ps.height / 2)
-            val to = Offset(mac.x + 54f, mac.y + 36f)
-            val p = Offset(from.x + (to.x - from.x) * fly, from.y + (to.y - from.y) * fly - 40f * kotlin.math.sin(fly * Math.PI.toFloat()))
-            val k = 1f - 0.4f * fly
-            roundRect(Offset(p.x - 18f * k, p.y - 24f * k), Size(36f * k, 48f * k), 4f, Color(0xFFF4F1FA))
+        val screen = Offset(134f, 54f)
+        roundRect(screen, Size(110f, 72f), 8f, Color(0xFF2A2547))
+        roundRect(Offset(126f, 126f), Size(126f, 8f), 4f, Color(0xFF3A3360))
+        val c = Offset(screen.x + 55f, screen.y + 36f)
+        if (t > 0.5f) {
+            roundRect(Offset(c.x - 12f, c.y - 14f), Size(8f, 28f), 3f, Ink)
+            roundRect(Offset(c.x + 4f, c.y - 14f), Size(8f, 28f), 3f, Ink)
+        } else {
+            drawPath(Path().apply { moveTo(c.x - 10f, c.y - 15f); lineTo(c.x + 14f, c.y); lineTo(c.x - 10f, c.y + 15f); close() }, Ink.copy(alpha = 0.7f))
         }
     }
 }
 
 @Composable
-private fun PadArt(t: Float) {
+private fun DialArt(t: Float) {
+    val turn = kotlin.math.sin(t * 2 * Math.PI).toFloat()
+    Art(240, 210) { s ->
+        // A knob turning back and forth, and the level it sets.
+        val c = Offset(s.width / 2, 92f)
+        drawCircle(Color(0xFF221D3D), 78f, c)
+        drawCircle(Ink.copy(alpha = 0.12f), 78f, c, style = Stroke(2f))
+        for (i in 0 until 24) {
+            val a = Math.toRadians(i * 15.0 + turn * 70.0 - 90.0)
+            val outer = Offset(c.x + 70f * kotlin.math.cos(a).toFloat(), c.y + 70f * kotlin.math.sin(a).toFloat())
+            val inner = Offset(c.x + 60f * kotlin.math.cos(a).toFloat(), c.y + 60f * kotlin.math.sin(a).toFloat())
+            drawLine(Ink.copy(alpha = if (i % 6 == 0) 0.6f else 0.2f), inner, outer, 2f, StrokeCap.Round)
+        }
+        val a = Math.toRadians(turn * 70.0 - 90.0)
+        drawCircle(Cyan, 7f, Offset(c.x + 46f * kotlin.math.cos(a).toFloat(), c.y + 46f * kotlin.math.sin(a).toFloat()))
+        roundRect(Offset(40f, 188f), Size(s.width - 80f, 8f), 4f, Faint)
+        roundRect(Offset(40f, 188f), Size((s.width - 80f) * (0.5f + 0.4f * turn), 8f), 4f, Indigo)
+    }
+}
+
+@Composable
+private fun DeskArt(t: Float) {
+    val layout = (t * 3).toInt().coerceIn(0, 2)
     Art(260, 170) { s ->
-        roundRect(Offset(8f, 8f), Size(s.width - 16f, s.height - 16f), 22f, Color(0xFFF4F1FA))
-        drawLine(Color(0x33000000), Offset(32f, s.height - 40f), Offset(s.width - 32f, s.height - 40f), 2f)
-        // A signature written out over the loop (drawn at 0.62 scale to sit on the line).
-        val path = Path().apply {
-            moveTo(50f, 110f)
-            cubicTo(70f, 40f, 95f, 40f, 90f, 110f)
-            cubicTo(88f, 130f, 110f, 70f, 130f, 95f)
-            cubicTo(145f, 115f, 160f, 60f, 180f, 90f)
-            cubicTo(195f, 115f, 215f, 80f, 260f, 70f)
-            cubicTo(300f, 62f, 330f, 90f, 360f, 80f)
-        }
-        val measure = PathMeasure().apply { setPath(path, false) }
-        val part = Path()
-        measure.getSegment(0f, measure.length * (t / 0.8f).coerceAtMost(1f), part, true)
-        translate(4f, 14f) {
-            scale(0.62f, 0.62f, pivot = Offset.Zero) {
-                drawPath(part, Color(0xFF1B1530), style = Stroke(6f, cap = StrokeCap.Round))
+        // A phone on its side: big clock, analog clock, then music, like flipping layouts.
+        roundRect(Offset(14f, 24f), Size(s.width - 28f, 122f), 20f, Color(0xFF0B0A14))
+        roundRect(Offset(14f, 24f), Size(s.width - 28f, 122f), 20f, Ink.copy(alpha = 0.1f))
+        val c = Offset(s.width / 2, 85f)
+        when (layout) {
+            0 -> for (i in 0 until 4) {
+                val x = c.x - 78f + i * 40f + (if (i >= 2) 10f else 0f)
+                roundRect(Offset(x, c.y - 30f), Size(28f, 60f), 8f, Ink.copy(alpha = 0.85f))
+                roundRect(Offset(x + 6f, c.y - 22f), Size(16f, 44f), 5f, Color(0xFF0B0A14))
+            }
+            1 -> {
+                drawCircle(Ink.copy(alpha = 0.08f), 48f, c)
+                val sec = Math.toRadians(t * 1080.0 - 90.0)
+                drawLine(Ink, c, Offset(c.x, c.y - 30f), 5f, StrokeCap.Round)
+                drawLine(Ink, c, Offset(c.x + 22f, c.y + 10f), 6f, StrokeCap.Round)
+                drawLine(Color(0xFFFF8A3D), c, Offset(c.x + 40f * kotlin.math.cos(sec).toFloat(), c.y + 40f * kotlin.math.sin(sec).toFloat()), 2f, StrokeCap.Round)
+            }
+            else -> for (i in 0 until 7) {
+                val h = 16f + 40f * kotlin.math.abs(kotlin.math.sin(t * 20f + i)).toFloat()
+                roundRect(Offset(c.x - 66f + i * 20f, c.y + 26f - h), Size(12f, h), 4f, Indigo)
             }
         }
+        for (i in 0 until 3) drawCircle(Ink.copy(alpha = if (i == layout) 0.7f else 0.2f), 3.5f, Offset(c.x - 12f + i * 12f, 160f))
     }
 }
 
 @Composable
-private fun TypingArt(t: Float) {
-    val word = "Shipping"
-    val shown = word.take(((t / 0.7f).coerceAtMost(1f) * word.length).toInt())
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(20.dp)) {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Faint).padding(14.dp)) {
-            Text(if (shown.isEmpty()) " " else "$shown▏", style = MaterialTheme.typography.headlineSmall, color = Ink)
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(shown.ifEmpty { "Ship" }, "Shipping", "Shipped").forEachIndexed { i, s ->
-                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(if (i == 1 && t > 0.75f) Indigo else Faint).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(s, color = Ink, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AwayArt(t: Float) {
-    val slide = (t / 0.3f).coerceIn(0f, 1f)
+private fun MeetingArt(t: Float) {
+    val drop = (t / 0.25f).coerceIn(0f, 1f)
     Art(260, 190) { s ->
-        // A Mac screen; the summary card slides into its top-right corner and fills in.
-        val screen = Offset(14f, 14f)
-        val ss = Size(s.width - 28f, 140f)
-        roundRect(screen, ss, 12f, Color(0xFF2A2547))
-        roundRect(Offset(4f, screen.y + ss.height), Size(s.width - 8f, 12f), 6f, Color(0xFF3A3360))
-        clipRect(screen.x, screen.y, screen.x + ss.width, screen.y + ss.height) {
-            val card = Offset(screen.x + ss.width - 140f * slide, screen.y + 12f)
-            roundRect(card, Size(128f, 100f), 12f, Color(0xFF3C3489))
-            drawCircle(Color(0xFFF26BFF), 8f, Offset(card.x + 18f, card.y + 18f))
-            roundRect(Offset(card.x + 32f, card.y + 13f), Size(76f, 10f), 5f, Ink)
-            for (l in 0 until 3) {
-                val shown = ((t - 0.35f - l * 0.12f) / 0.12f).coerceIn(0f, 1f)
-                roundRect(Offset(card.x + 12f, card.y + 40f + l * 18f), Size(104f * shown * (1f - l * 0.15f), 8f), 4f, Ink.copy(alpha = 0.7f))
-            }
-        }
+        // A nudge slides in; its Join on Mac button is pressed and the Mac lights up.
+        val card = Offset(16f, -70f + 90f * drop)
+        roundRect(card, Size(s.width - 32f, 86f), 16f, Color(0xFF2A2547))
+        roundRect(Offset(card.x + 14f, card.y + 14f), Size(28f, 28f), 8f, Color(0xFF5B5FC7))
+        roundRect(Offset(card.x + 52f, card.y + 16f), Size(120f, 10f), 5f, Ink)
+        roundRect(Offset(card.x + 52f, card.y + 32f), Size(80f, 8f), 4f, Ink.copy(alpha = 0.5f))
+        val pressed = t > 0.5f
+        roundRect(Offset(card.x + 14f, card.y + 54f), Size(96f, 22f), 11f, if (pressed) Cyan else Indigo)
+        roundRect(Offset(card.x + 120f, card.y + 54f), Size(80f, 22f), 11f, Faint)
+        val lit = ((t - 0.6f) / 0.15f).coerceIn(0f, 1f)
+        roundRect(Offset(70f, 118f), Size(120f, 62f), 8f, Color(0xFF2A2547))
+        roundRect(Offset(70f, 118f), Size(120f, 62f), 8f, Color(0xFF5B5FC7).copy(alpha = 0.7f * lit))
+        roundRect(Offset(60f, 180f), Size(140f, 7f), 3.5f, Color(0xFF3A3360))
     }
 }
 

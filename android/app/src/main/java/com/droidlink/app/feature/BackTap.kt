@@ -1,0 +1,205 @@
+package com.droidlink.app.feature
+
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.PowerManager
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.util.Log
+import com.droidlink.app.link.Link
+import com.droidlink.app.link.msg
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+/**
+ * Back tap: double or triple taps on the phone's back, a shake, or flipping it face down, read
+ * from the motion sensor and sent to the Mac, whose Gestures rules decide what they do.
+ *
+ * Listens only while it's switched on here, connected, the screen is on, and some switched-on
+ * rule on the Mac uses a gesture (the Mac sends which ones), so the sensor isn't used for nothing.
+ */
+object BackTap : SensorEventListener {
+    private const val TAG = "AyPhone"
+    private const val PREF = "backTap"
+
+    /** Gestures the Mac's switched-on rules use ("doubleTap", "tripleTap", "shake", "flip"). */
+    @Volatile var wanted: Set<String> = emptySet()
+
+    private var context: Context? = null
+    private var listening = false
+
+    fun enabled(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(PREF, false)
+    fun setEnabled(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(PREF, on).apply()
+        update(ctx)
+    }
+
+    /** Starts or stops listening to fit the current state. Call on any change. */
+    fun update(ctx: Context) {
+        context = ctx.applicationContext
+        val should = enabled(ctx) && wanted.isNotEmpty() &&
+            Link.state.value == Link.State.Connected &&
+            ctx.getSystemService(PowerManager::class.java).isInteractive
+        if (should == listening) return
+        val sensors = ctx.getSystemService(SensorManager::class.java)
+        if (should) {
+            val accel = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            // 200 Hz: a tap lasts a few hundredths of a second.
+            listening = sensors.registerListener(this, accel, 5_000)
+            reset()
+            Log.i(TAG, "back tap listening for $wanted")
+        } else {
+            sensors.unregisterListener(this)
+            listening = false
+            Log.i(TAG, "back tap stopped")
+        }
+    }
+
+    // ---- Taps: short, sharp jolts through the phone's back, mostly along its Z axis.
+
+    private val gravity = FloatArray(3)
+    private var noise = 0.3f
+    private var lastPeakAt = 0L
+    private var taps = 0
+    private var firstTapAt = 0L
+    private var aboveSince = 0L
+
+    // ---- Picking the phone up jolts it too, but it also turns it. A run of taps is kept only if
+    // the phone stayed at the same angle (within ~10°) from just before the first tap to the end.
+    private val history = Array(64) { FloatArray(3) }
+    private var historyAt = 0
+    private val reference = FloatArray(3)
+    private var moved = false
+
+    // ---- Shake: strong back-and-forth movement, a few times in under a second.
+    private var shakes = 0
+    private var firstShakeAt = 0L
+    private var lastShakeSign = 0
+
+    // ---- Flip: face up, then face down and still.
+    private var faceUpAt = 0L
+    private var faceDownSince = 0L
+    private var flipped = false
+
+    private fun reset() {
+        taps = 0; shakes = 0; noise = 0.3f; aboveSince = 0L; flipped = false; faceDownSince = 0L
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val now = SystemClock.elapsedRealtime()
+        val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
+        // Gravity by a slow low-pass; what's left is the phone's own movement.
+        for (i in 0..2) gravity[i] = 0.92f * gravity[i] + 0.08f * event.values[i]
+        val hx = x - gravity[0]
+        val hy = y - gravity[1]
+        val hz = z - gravity[2]
+
+        gravity.copyInto(history[historyAt])
+        historyAt = (historyAt + 1) % history.size
+        if (taps > 0 && !moved && angleCos(reference, gravity) < 0.985f) moved = true
+
+        detectTap(now, hx, hy, hz)
+        if ("shake" in wanted) detectShake(now, hx, hy, hz)
+        if ("flip" in wanted) detectFlip(now, gravity[2])
+
+        // A run of taps ends after a pause: count them.
+        if (taps > 0 && now - lastPeakAt > 450) {
+            val count = taps
+            taps = 0
+            if (moved) {
+                Log.i(TAG, "back tap: ignored $count taps, the phone moved")
+                return
+            }
+            when (count) {
+                2 -> fire("doubleTap")
+                3 -> fire("tripleTap")
+            }
+        }
+    }
+
+    private fun detectTap(now: Long, hx: Float, hy: Float, hz: Float) {
+        if ("doubleTap" !in wanted && "tripleTap" !in wanted) return
+        val az = abs(hz)
+        val side = maxOf(abs(hx), abs(hy))
+        // The background jitter, so a phone held in a moving hand needs a firmer tap.
+        if (az < noise * 4) noise = 0.98f * noise + 0.02f * az
+        // Tuned on real taps (Galaxy S26 Ultra, 2 Dec 2026): firm taps peak 1.5–3 m/s², soft
+        // ones 1.1–1.3; each is followed ~60 ms later by a rebound, and taps come ~200 ms apart.
+        val threshold = maxOf(1.1f, noise * 6)
+        if (az > threshold && side < az * 0.7f) {
+            if (aboveSince == 0L) aboveSince = now
+        } else if (aboveSince != 0L) {
+            val width = now - aboveSince
+            aboveSince = 0L
+            // A tap is brief (longer is a bump or the phone being moved), and its rebound
+            // comes within ~70 ms: not another tap.
+            if (width <= 45 && now - lastPeakAt > 110) {
+                if (taps == 0) {
+                    firstTapAt = now
+                    // The angle ~200 ms before this tap (200 Hz), before any pick-up began.
+                    history[(historyAt - 40 + history.size) % history.size].copyInto(reference)
+                    moved = angleCos(reference, gravity) < 0.985f
+                }
+                taps++
+                lastPeakAt = now
+                if (taps > 3 || now - firstTapAt > 1_200) taps = 0
+            }
+        }
+    }
+
+    /** Cosine of the angle between two gravity readings (1 = same direction). */
+    private fun angleCos(a: FloatArray, b: FloatArray): Float {
+        val la = sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+        val lb = sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2])
+        if (la < 1f || lb < 1f) return 0f
+        return (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb)
+    }
+
+    private fun detectShake(now: Long, hx: Float, hy: Float, hz: Float) {
+        val strength = sqrt(hx * hx + hy * hy + hz * hz)
+        if (strength < 13f) return
+        val dominant = if (abs(hx) >= abs(hy)) hx else hy
+        val sign = if (dominant > 0) 1 else -1
+        if (sign == lastShakeSign) return
+        lastShakeSign = sign
+        if (shakes == 0 || now - firstShakeAt > 900) { shakes = 0; firstShakeAt = now }
+        if (++shakes >= 4) {
+            shakes = 0
+            taps = 0
+            fire("shake")
+        }
+    }
+
+    private fun detectFlip(now: Long, gz: Float) {
+        when {
+            gz > 7.5f -> { faceUpAt = now; faceDownSince = 0L; flipped = false }
+            gz < -7.5f -> {
+                if (faceDownSince == 0L) faceDownSince = now
+                // Turned over within two seconds of lying face up, and settled.
+                if (!flipped && now - faceDownSince > 300 && faceDownSince - faceUpAt < 2_000) {
+                    flipped = true
+                    taps = 0
+                    fire("flip")
+                }
+            }
+        }
+    }
+
+    private fun fire(gesture: String) {
+        if (gesture !in wanted) return
+        Log.i(TAG, "back tap: $gesture")
+        Link.send(msg("gesture").put("action", gesture))
+        // A tiny tick, so you know it registered (never worth crashing over).
+        try {
+            context?.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+        } catch (e: Exception) {
+            Log.w(TAG, "back tap tick failed: $e")
+        }
+    }
+}

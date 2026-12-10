@@ -8,12 +8,15 @@ enum WhatsNew {
     private static let seenKey = "whatsNewSeen"
     private static let launchedKey = "lastLaunchedVersion"
     /// The version whose new features the tour shows. Raise it when the pages change.
-    private static let tourVersion = "0.1.17"
+    private static let tourVersion = "0.1.22"
 
     /// Fixes and smaller improvements, newest first: after an update, the entries newer than the
     /// version last shown appear on one page (after the tour, when there's a tour). Add one per
     /// release, in plain words.
     private static let notes: [(version: String, items: [String])] = [
+        ("0.1.22", ["Your phone finds this Mac over Bluetooth on networks where Wi-Fi can't reach it, and right after this Mac wakes",
+                    "No longer woken by your phone while the lid is shut",
+                    "The While you were away card and Find my Mac respond to clicks again"]),
         ("0.1.21", ["New versions download by themselves: click Install now when it says Update ready",
                     "Updating keeps your pairing and permissions",
                     "After an update you only see what's new in it",
@@ -94,23 +97,18 @@ private struct WhatsNewView: View {
 
     private var featurePages: [TourPage] {
         [
-            TourPage(title: "Scan with your phone",
-                     body: "In the menu bar: Scan doc, Scan text or Photo. Your phone's camera opens, and the PDF, the text or the photo lands right where you're working.",
-                     art: { AnyView(ScanArt(t: $0)) }),
-            TourPage(title: "Deck",
-                     body: "Your phone shows big buttons for the app you're using here, like Figma, Zoom or Spotify, and they change as you switch apps.",
-                     art: { AnyView(DeckArt(t: $0)) }),
-            TourPage(title: "Pad",
-                     body: "Draw here with your phone or S Pen, place your signature on a PDF, or mark up this screen while you present.",
-                     art: { AnyView(InkArt(t: $0)) }),
-            TourPage(title: "While you were away",
-                     body: AwaySummary.isAvailable
-                        ? "Unlock your Mac and get a short summary of what came in on your phone. Made by Apple Intelligence on this Mac; nothing leaves it."
-                        : "On Macs with Apple Intelligence: a short summary of what came in on your phone while you were away.",
-                     art: { AnyView(AwayArt(t: $0)) }),
-            TourPage(title: "AyPhone updates itself",
-                     body: "When there's a new version, AyPhone tells you here and on your phone. One click installs it.",
-                     art: { AnyView(UpdateArt(t: $0)) }),
+            TourPage(title: "Tap the back of your phone",
+                     body: "Double or triple tap your phone's back, shake it or flip it face down, and this Mac plays or pauses, takes a screenshot, mutes you in a meeting and more. Make your own rules in Gestures; turn on Back tap in Settings on your phone.",
+                     art: { AnyView(BackTapArt(t: $0)) }),
+            TourPage(title: "Your phone as a dial",
+                     body: "Lay your phone flat and turn it, or turn the knob on its screen: zoom in Figma, change slides, skip through a video, change the volume or scroll. In Control → Dial on your phone.",
+                     art: { AnyView(DialArt(t: $0)) }),
+            TourPage(title: "Desk mode",
+                     body: "Stand your phone beside this Mac as a desk clock with your music, battery and messages, like StandBy, in five layouts. Switch it on in Settings → Desk mode on your phone.",
+                     art: { AnyView(DeskArt(t: $0)) }),
+            TourPage(title: "Meeting nudges",
+                     body: "A minute before a meeting on your calendar, your phone buzzes with Join on Mac, which opens the meeting here. Works with Teams, Zoom, Meet and Webex links. Switch it on in Overview.",
+                     art: { AnyView(MeetingArt(t: $0)) }),
         ]
     }
 
@@ -168,85 +166,97 @@ private struct WhatsNewView: View {
 
 // MARK: Animations (each loops over t, 0…1)
 
-private struct ScanArt: View {
+private struct BackTapArt: View {
     let t: Double
     var body: some View {
-        ZStack {
-            // A page with a scan line passing over it, then flying into the laptop.
-            RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.95)).frame(width: 80, height: 104)
-                .overlay(VStack(spacing: 8) { ForEach(0..<5, id: \.self) { i in Capsule().fill(Color(white: 0.75)).frame(width: i % 2 == 0 ? 56 : 40, height: 5) } })
-                .overlay(alignment: .top) {
-                    if t < 0.6 { Capsule().fill(Theme.cyan).frame(width: 96, height: 3).offset(y: 104 * t / 0.6) }
-                }
-                .offset(x: -80 + 150 * max(0, (t - 0.6) / 0.4), y: -40 * sin(.pi * max(0, (t - 0.6) / 0.4)))
-                .scaleEffect(1 - 0.5 * max(0, (t - 0.6) / 0.4))
-            Image(systemName: "laptopcomputer").font(.system(size: 80, weight: .thin)).foregroundStyle(.white.opacity(0.8)).offset(x: 90)
-        }
-    }
-}
-
-private struct DeckArt: View {
-    let t: Double
-    var body: some View {
-        let lit = Int(t * 9) % 9
-        RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.1)).frame(width: 130, height: 210)
-            .overlay(
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 8), count: 3), spacing: 8) {
-                    ForEach(0..<9, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 8).fill(i == lit ? Theme.indigo : .white.opacity(0.12)).frame(width: 30, height: 30)
+        HStack(spacing: 50) {
+            ZStack {
+                Image(systemName: "iphone.gen3").font(.system(size: 110, weight: .thin)).foregroundStyle(.white.opacity(0.85))
+                ForEach([0.08, 0.24], id: \.self) { tap in
+                    let p = (t - tap) / 0.22
+                    if p >= 0 && p <= 1 {
+                        Circle().stroke(Theme.cyan.opacity(1 - p), lineWidth: 3).frame(width: 16 + 70 * p, height: 16 + 70 * p)
                     }
                 }
-            )
-            .overlay(alignment: .top) { RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0xA259FF)).frame(width: 22, height: 22).padding(.top, 18) }
-    }
-}
-
-private struct InkArt: View {
-    let t: Double
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.16)).frame(width: 300, height: 180)
-            Path { p in
-                p.move(to: CGPoint(x: 40, y: 120))
-                p.addCurve(to: CGPoint(x: 150, y: 70), control1: CGPoint(x: 70, y: 40), control2: CGPoint(x: 110, y: 140))
-                p.addCurve(to: CGPoint(x: 260, y: 60), control1: CGPoint(x: 190, y: 10), control2: CGPoint(x: 230, y: 120))
             }
-            .trim(from: 0, to: min(1, t / 0.8))
-            .stroke(Color(hex: 0xFF4FD8), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-            .frame(width: 300, height: 180)
+            ZStack {
+                Image(systemName: "laptopcomputer").font(.system(size: 110, weight: .thin)).foregroundStyle(.white.opacity(0.8))
+                Image(systemName: t > 0.5 ? "pause.fill" : "play.fill").font(.system(size: 26)).foregroundStyle(.white).offset(y: -8)
+            }
         }
     }
 }
 
-private struct AwayArt: View {
+private struct DialArt: View {
     let t: Double
     var body: some View {
-        let slide = min(1, t / 0.3)
-        ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.16)).frame(width: 300, height: 180)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { Image(systemName: "sparkles"); Capsule().fill(.white).frame(width: 90, height: 8) }
-                ForEach(0..<3, id: \.self) { i in
-                    Capsule().fill(.white.opacity(0.7)).frame(width: 120 * min(1, max(0, (t - 0.35 - Double(i) * 0.12) / 0.12)), height: 6)
+        let turn = sin(t * 2 * .pi)
+        VStack(spacing: 18) {
+            ZStack {
+                Circle().fill(Color(white: 0.12)).frame(width: 150, height: 150)
+                ForEach(0..<24, id: \.self) { i in
+                    Capsule().fill(.white.opacity(i % 6 == 0 ? 0.6 : 0.2)).frame(width: 2, height: 10)
+                        .offset(y: -64).rotationEffect(.degrees(Double(i) * 15))
                 }
+                Circle().fill(Theme.cyan).frame(width: 13, height: 13).offset(y: -44)
             }
-            .padding(12).frame(width: 150, alignment: .leading)
-            .background(Theme.indigo.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
-            .padding(12)
-            .offset(x: 170 * (1 - slide))
-            .clipped()
+            .rotationEffect(.degrees(turn * 70))
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.12)).frame(width: 170, height: 8)
+                Capsule().fill(Theme.indigo).frame(width: 170 * (0.5 + 0.4 * turn), height: 8)
+            }
         }
-        .frame(width: 300, height: 180).clipped()
     }
 }
 
-private struct UpdateArt: View {
+private struct DeskArt: View {
     let t: Double
     var body: some View {
-        ZStack {
-            Circle().trim(from: 0, to: min(1, t / 0.7)).stroke(Theme.indigo, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                .rotationEffect(.degrees(-90)).frame(width: 110, height: 110)
-            Image(systemName: t > 0.7 ? "checkmark" : "arrow.down").font(.system(size: 40, weight: .semibold)).foregroundStyle(.white)
+        let layout = min(2, Int(t * 3))
+        VStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 24).fill(Color(white: 0.04)).frame(width: 260, height: 130)
+                .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.12)))
+                .overlay {
+                    switch layout {
+                    case 0: Text("9:41").font(.system(size: 64, weight: .thin)).foregroundStyle(.white)
+                    case 1: Image(systemName: "clock").font(.system(size: 70, weight: .ultraLight)).foregroundStyle(.white)
+                    default:
+                        HStack(alignment: .bottom, spacing: 7) {
+                            ForEach(0..<7, id: \.self) { i in
+                                Capsule().fill(Theme.indigo).frame(width: 11, height: 16 + 40 * abs(sin(t * 20 + Double(i))))
+                            }
+                        }
+                    }
+                }
+            HStack(spacing: 7) {
+                ForEach(0..<3, id: \.self) { i in Circle().fill(.white.opacity(i == layout ? 0.7 : 0.2)).frame(width: 6, height: 6) }
+            }
+        }
+    }
+}
+
+private struct MeetingArt: View {
+    let t: Double
+    var body: some View {
+        let drop = min(1, t / 0.25)
+        let lit = min(1, max(0, (t - 0.6) / 0.15))
+        VStack(spacing: 16) {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 7).fill(Color(hex: 0x5B5FC7)).frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 5) {
+                    Capsule().fill(.white).frame(width: 120, height: 8)
+                    Capsule().fill(.white.opacity(0.5)).frame(width: 80, height: 6)
+                }
+                Spacer()
+                Text("Join on Mac").font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(t > 0.5 ? Theme.cyan : Theme.indigo, in: Capsule())
+            }
+            .padding(12).frame(width: 300)
+            .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 14))
+            .offset(y: -60 * (1 - drop)).opacity(drop)
+            Image(systemName: "laptopcomputer").font(.system(size: 90, weight: .thin))
+                .foregroundStyle(Color.white.opacity(0.6 + 0.4 * lit))
+                .shadow(color: Color(hex: 0x5B5FC7).opacity(lit), radius: 18)
         }
     }
 }

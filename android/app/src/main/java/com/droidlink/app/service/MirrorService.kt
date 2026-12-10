@@ -98,7 +98,12 @@ class MirrorService : Service() {
             return START_NOT_STICKY
         }
         maxSize = intent.getIntExtra(EXTRA_MAX_SIZE, 1280)
+        // (Android 16's SDK says this can be null: permission no longer valid.)
         val mp = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
+        if (mp == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         mp.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 handler.post { stopSelf() }

@@ -14,6 +14,8 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>AyPhone connects directly to your Android phone on your local network.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>AyPhone can act as a Bluetooth hands-free device so you can talk on phone calls through your Mac.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>With Meeting nudges on, AyPhone looks for meetings starting soon, so your phone can buzz a minute before with a button to join on your Mac.</string>
+    <key>NSCalendarsUsageDescription</key><string>With Meeting nudges on, AyPhone looks for meetings starting soon, so your phone can buzz a minute before with a button to join on your Mac.</string>
     <key>NSMicrophoneUsageDescription</key><string>AyPhone uses the microphone when you take a phone call on your Mac.</string>
     <key>NSBonjourServices</key>
     <array><string>_droidlink._tcp</string></array>

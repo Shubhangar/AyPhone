@@ -82,6 +82,15 @@ object Link {
     val macBattery = MutableStateFlow<MacBattery?>(null)
     val transport = MutableStateFlow<String?>(null)
 
+    /** How to reach the Mac: the person's choice in Settings → Connection. */
+    enum class Mode(val key: String) { Auto("auto"), WiFi("wifi"), Bluetooth("bluetooth") }
+    val mode = MutableStateFlow(Mode.Auto)
+
+    /** Bluetooth reaches the Mac but its AyPhone service doesn't answer: macOS's Bluetooth is
+     *  stuck (it happens after some wakes), and turning it off and on fixes it. */
+    val macBluetoothStuck = MutableStateFlow(false)
+    private var bluetoothStuckFails = 0
+
     data class MacBattery(val level: Int, val charging: Boolean)
     /** Whether the Mac's sound is muted (its Quick toggle); null until the Mac says. */
     val macMuted = MutableStateFlow<Boolean?>(null)
@@ -129,6 +138,10 @@ object Link {
     private var misses = 0
     /** When the Mac's beacon was last heard: Wi-Fi reaches it on this network. */
     @Volatile private var lastBeaconAt = 0L
+    /** A beacon sender that didn't answer a connection: on networks that let traffic through one
+     *  way only (the Mac can reach the phone, the phone not the Mac), its beacon still arrives
+     *  and must not hold Bluetooth back. Cleared once Wi-Fi reaches the Mac again. */
+    @Volatile private var oneWayHost: String? = null
     /** When the Mac last sent anything on this link (uptime; see the heartbeat in [session]). */
     @Volatile private var lastFrameAt = 0L
     /** The last link stopped answering mid-session: the Mac was awake a moment ago, so if it
@@ -139,6 +152,8 @@ object Link {
     @Volatile private var quietUntil = 0L
     /** The Mac said it's going to sleep (not just stopped answering); cleared when it's back. */
     @Volatile private var toldAsleep = false
+    /** When the Mac last said it's going to sleep. */
+    @Volatile private var toldAsleepAt = 0L
     /** Quick Bluetooth retries left after a link that dropped right away (see [run]). */
     private var bluetoothQuickRetries = QUICK_BLUETOOTH_RETRIES
 
@@ -169,6 +184,8 @@ object Link {
 
     @Synchronized
     fun start() {
+        val saved = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("connection", null)
+        mode.value = Mode.entries.firstOrNull { it.key == saved } ?: Mode.Auto
         if (loop?.isActive == true) return
         loop = scope.launch { run() }
     }
@@ -210,11 +227,27 @@ object Link {
      *  or the phone was unlocked): try now, Bluetooth included. */
     fun macNearby(fromBluetooth: Boolean = false) {
         if (state.value != State.Connecting) return
-        // Our own attempt connects the radios too: that's not the Mac showing up. Nor is a Mac
-        // that said it's asleep stirring in a dark wake: its Wi-Fi beacon says when it's back.
-        if (fromBluetooth && (toldAsleep || SystemClock.elapsedRealtime() - lastBluetoothTry < 20_000)) return
+        // Our own attempt connects the radios too: that's not the Mac showing up. Right after it
+        // said it's going to sleep, its Bluetooth is still settling, so not that either. Later,
+        // its Bluetooth reconnecting means it woke (it reconnects only on a full wake), and on
+        // networks that keep devices apart that's the only sign there is: the Wi-Fi beacon never
+        // arrives.
+        val now = SystemClock.elapsedRealtime()
+        if (fromBluetooth && (now - lastBluetoothTry < 20_000 || (toldAsleep && now - toldAsleepAt < 30_000))) return
         nextBluetoothTry = 0
         poke()
+    }
+
+    /** Remembers the choice and reconnects with it now (an open link that doesn't fit drops). */
+    fun setMode(m: Mode) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("connection", m.key).apply()
+        mode.value = m
+        val onBluetooth = transport.value == "Bluetooth"
+        if (state.value == State.Connected && (m == Mode.WiFi && onBluetooth || m == Mode.Bluetooth && !onBluetooth)) closeSocket()
+        nextBluetoothTry = 0
+        macAsleep = false
+        misses = 0
+        wake.trySend(Unit)
     }
 
     fun restart() {
@@ -288,6 +321,9 @@ object Link {
                 if (host != USB_HOST && host != BLUETOOTH && !authenticated &&
                     (wrongKey || host !in pairing.hosts)
                 ) rejected[host] = SystemClock.elapsedRealtime()
+                // Connected over Bluetooth, but AyPhone on the Mac never answered. (A link that
+                // drops within seconds is a just-woken Mac still setting up: retried below.)
+                if (host == BLUETOOTH && !authenticated && !wrongKey && SystemClock.elapsedRealtime() - openedAt >= 10_000) bluetoothFailed(pairing)
                 if (host == BLUETOOTH) {
                     // While the Mac is still connecting its hands-free (calls) link to this phone,
                     // macOS hands our new channel to that instead and it drops. That passes in a few
@@ -328,6 +364,13 @@ object Link {
     private suspend fun connect(p: PairingInfo): Conn? {
         val now = SystemClock.elapsedRealtime()
         rejected.entries.removeAll { now - it.value > 10 * 60_000 }
+        // Bluetooth only: straight there, a little more often than as a fallback (it's the only way).
+        if (mode.value == Mode.Bluetooth) {
+            if (now < nextBluetoothTry) return null
+            nextBluetoothTry = now + 15_000
+            lastBluetoothTry = now
+            return openBluetooth(p).also { lastBluetoothTry = SystemClock.elapsedRealtime() }
+        }
         // Addresses from other networks (home, when at the office) can't answer: each would
         // cost its 2-second timeout. (Unknown network: try them all.)
         val subnet = ownSubnet()
@@ -342,6 +385,7 @@ object Link {
         if (heard != null) {
             repeat(2) {
                 open(heard, p.port, 1_500)?.let {
+                    oneWayHost = null
                     Log.i(TAG, "reached $heard")
                     return it
                 }
@@ -349,14 +393,22 @@ object Link {
         }
         for (host in candidates) {
             open(host, p.port, if (host == USB_HOST) 600 else 2_000)?.let {
+                if (host != USB_HOST) oneWayHost = null
                 Log.i(TAG, "reached $host")
                 return it
             }
         }
         Log.i(TAG, "no answer from ${candidates.joinToString()}")
+        // The beacon came from somewhere this phone can't connect to: it proves nothing about Wi-Fi.
+        discoveredHost?.let { host ->
+            if (now - lastBeaconAt < 60_000 && host in candidates && oneWayHost != host) {
+                Log.i(TAG, "the Mac's beacon arrives from $host but it can't be reached there; Bluetooth isn't held back")
+                oneWayHost = host
+            }
+        }
         // The Wi-Fi link just went silent and the Mac isn't at its addresses: skip the network
         // search and the usual Bluetooth wait, and go straight to Bluetooth.
-        if (linkWentSilent) {
+        if (linkWentSilent && mode.value == Mode.Auto) {
             linkWentSilent = false
             nextBluetoothTry = now + 60_000
             lastBluetoothTry = now
@@ -373,11 +425,12 @@ object Link {
         // Bluetooth attempts make the phone and Mac connect and disconnect at the radio level
         // (visible in Bluetooth settings), and each one wakes a sleeping Mac. So at most once a
         // minute (unless the Mac just showed up over Bluetooth, see [macNearby]).
+        if (mode.value == Mode.WiFi) return null
         if (now < nextBluetoothTry) return null
         // On a network where the Mac's beacon gets through, Wi-Fi works: when it doesn't answer
         // yet (the Mac only just woke), its next beacon brings the phone back sooner than
         // Bluetooth would.
-        if (now - lastBeaconAt < 60_000) return null
+        if (now - lastBeaconAt < 60_000 && discoveredHost != oneWayHost) return null
         nextBluetoothTry = now + 60_000
         lastBluetoothTry = now
         return openBluetooth(p).also { lastBluetoothTry = SystemClock.elapsedRealtime() }
@@ -422,9 +475,29 @@ object Link {
                 return Conn(s.inputStream, s.outputStream, s, BLUETOOTH, "Bluetooth")
             } catch (e: Exception) {
                 Log.i(TAG, "no AyPhone Bluetooth service on ${device.name}: $e")
+                // The radios are connected (so the Mac is awake and near), yet its service
+                // doesn't answer: after a few of these in a row, say what fixes it.
+                if (radioConnected(device)) bluetoothFailed(p)
             }
         }
         return null
+    }
+
+    /** A Bluetooth attempt reached the Mac's radio but not AyPhone (refused, or no handshake):
+     *  after a few in a row, say what fixes it. A Mac turning us away while asleep answers the
+     *  handshake, so it doesn't count. */
+    private fun bluetoothFailed(p: PairingInfo) {
+        if (++bluetoothStuckFails < 3 || macBluetoothStuck.value) return
+        Log.i(TAG, "Mac's Bluetooth looks stuck")
+        macBluetoothStuck.value = true
+        com.droidlink.app.Notifications.macBluetoothStuck(context, p.macName)
+    }
+
+    /** Whether the phone is connected to [device] at the radio level (hidden API, so best effort). */
+    private fun radioConnected(device: android.bluetooth.BluetoothDevice): Boolean = try {
+        device.javaClass.getMethod("isConnected").invoke(device) as Boolean
+    } catch (_: Exception) {
+        false
     }
 
     /** While on Bluetooth: is the Mac reachable over USB or Wi-Fi again? */
@@ -538,7 +611,7 @@ object Link {
             }
         }
         // Bluetooth is the fallback: go back to USB or Wi-Fi as soon as either works again.
-        val upgrade = if (link.label == "Bluetooth") scope.launch {
+        val upgrade = if (link.label == "Bluetooth" && mode.value == Mode.Auto) scope.launch {
             while (isActive) {
                 delay(10_000)
                 if (fasterLinkAvailable(p)) {
@@ -555,6 +628,11 @@ object Link {
                 val json = JSONObject(String(c.open(frame), Charsets.UTF_8))
                 if (json.optString("type") == "helloOk") {
                     linkWentSilent = false
+                    bluetoothStuckFails = 0
+                    if (macBluetoothStuck.value) {
+                        macBluetoothStuck.value = false
+                        com.droidlink.app.Notifications.clearMacBluetoothStuck(context)
+                    }
                     macAsleep = false
                     toldAsleep = false
                     misses = 0
@@ -570,6 +648,7 @@ object Link {
                     // Bluetooth, which wakes it each time; Wi-Fi brings it back when it wakes.
                     macAsleep = true
                     toldAsleep = true
+                    toldAsleepAt = SystemClock.elapsedRealtime()
                     quietUntil = SystemClock.elapsedRealtime() + 15_000
                     continue
                 }

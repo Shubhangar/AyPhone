@@ -13,12 +13,12 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.droidlink.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.droidlink.app"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 22
         versionName = "0.1.21"
     }
@@ -31,6 +31,25 @@ android {
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")
             }
+        }
+    }
+
+    // Two editions from one codebase. "github": the APK on GitHub and the website, which updates
+    // itself. "play": the Google Play edition, which Play updates (Play forbids apps updating
+    // themselves), so it has no updater, no install permissions and no READ_LOGS (see
+    // src/play/AndroidManifest.xml).
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "store"
+            // com.droidlink.app was taken on Google Play. A different package makes this a
+            // separate app from the GitHub one (it can't update it, and both can be installed).
+            applicationId = "com.ayphone.app"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
         }
     }
 
@@ -55,6 +74,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

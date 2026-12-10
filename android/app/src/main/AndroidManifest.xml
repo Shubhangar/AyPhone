@@ -26,6 +26,10 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Meeting nudges (optional switch): meetings starting soon on this phone's calendars -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Back tap's tick when a gesture registers -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
@@ -127,6 +131,18 @@
             android:name=".ui.PadActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.DeskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.droidlink.app.desk"
+            android:screenOrientation="fullSensor"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+        <activity
+            android:name=".ui.DialActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity
             android:name=".ui.TrackpadActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
@@ -195,6 +211,10 @@
 
         <receiver
             android:name=".feature.Updates$InstallStatusReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".feature.MeetingNudge$JoinReceiver"
             android:exported="false" />
 
         <receiver
